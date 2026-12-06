@@ -88,6 +88,7 @@ import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
+import { UsageQuotaEfficiencyChart } from "./UsageQuotaEfficiencyChart";
 import {
   filterUsageSinceReset,
   mergeModelsByBaseName,
@@ -989,6 +990,14 @@ function UsageOverview({
             timeZone={shownWindow.timeZone}
             hour12={hour12}
           />
+          {metric === "usage" ? (
+            <UsageQuotaEfficiencyChart
+              providers={activeProviders}
+              quotaRates={quotaRates}
+              timeZone={shownWindow.timeZone}
+              hour12={hour12}
+            />
+          ) : null}
         </div>
       </section>
 
