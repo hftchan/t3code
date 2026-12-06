@@ -1120,6 +1120,9 @@ function UsageOverview({
                 <th className="py-2 pl-6 font-normal">
                   <T>Cost</T>
                 </th>
+                <th className="py-2 pl-6 font-normal">
+                  <T>Weekly</T>
+                </th>
                 <th className="hidden py-2 pl-6 font-normal sm:table-cell">
                   <T context="column heading, percentage share">Share</T>
                 </th>
@@ -1131,7 +1134,7 @@ function UsageOverview({
             <tbody>
               {breakdownModels.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                  <td colSpan={6} className="py-6 text-center text-muted-foreground">
                     <T>No activity in this window.</T>
                   </td>
                 </tr>
@@ -1179,6 +1182,11 @@ function UsageOverview({
                           </span>
                         ) : (
                           formatUsd(model.costUsd, locale)
+                        )}
+                      </td>
+                      <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
+                        {formatUsageOrDash(
+                          percentOfLimitFromUsage(model, quotaRates.get(model.provider)),
                         )}
                       </td>
                       <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
