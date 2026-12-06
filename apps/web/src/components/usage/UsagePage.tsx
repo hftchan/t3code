@@ -782,14 +782,28 @@ function UsageOverview({
     const percent = percentOfLimitFromUsage(totals, quotaRates.get(totals.provider));
     return percent === null ? sum : (sum ?? 0) + percent;
   }, null);
+  const nextResetFor = (provider: UsageProviderKind): number | null => {
+    const providerMarkers = resetMarkers.filter((marker) => marker.provider === provider);
+    if (providerMarkers.length === 0) return null;
+    const preferred =
+      provider === "antigravity"
+        ? providerMarkers.find((marker) => marker.key.includes(":gemini-weekly:"))
+        : undefined;
+    return (preferred ?? providerMarkers[0])?.resetsAtMs ?? null;
+  };
   const usageCaption = (provider: UsageProviderKind) => {
     const rate = quotaRates.get(provider);
     const tokensPerPct = rate?.tokensPerPct ?? null;
+    const nextResetMs = nextResetFor(provider);
+    const resetSuffix =
+      nextResetMs === null
+        ? ""
+        : ` · ${gt`Resets ${{ time: formatDateTimeShort(new Date(nextResetMs).toISOString(), shownWindow.timeZone, hour12, locale) }}`}`;
     if (rate === undefined || tokensPerPct === null) {
-      return gt`No weekly limit reading to convert with yet`;
+      return `${gt`No weekly limit reading to convert with yet`}${resetSuffix}`;
     }
     const costPerPct = rate.costPerPct === null ? "-" : formatUsd(rate.costPerPct, locale);
-    return gt`${{ tokens: formatTokens(tokensPerPct) }} tokens per 1% · ${{ cost: costPerPct }} per 1%`;
+    return `${gt`${{ tokens: formatTokens(tokensPerPct) }} tokens per 1% · ${{ cost: costPerPct }} per 1%`}${resetSuffix}`;
   };
 
   return (

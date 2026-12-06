@@ -10,6 +10,7 @@ export interface ChartResetMarker {
   readonly provider: UsageProviderKind;
   readonly label: string;
   readonly atMs: number;
+  readonly resetsAtMs: number;
 }
 
 function providerForDriver(driver: LimitPool["driver"]): UsageProviderKind | null {
@@ -91,6 +92,7 @@ export function weeklyResetMarkers(pools: readonly LimitPool[]): readonly ChartR
         provider,
         label: `${providerName}${suffix} reset`,
         atMs: sinceMs,
+        resetsAtMs,
       });
     }
   }
