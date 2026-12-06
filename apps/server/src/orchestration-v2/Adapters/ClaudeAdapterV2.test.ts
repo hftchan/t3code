@@ -83,6 +83,7 @@ import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeComp
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { setClaudeModelLimits } from "../../claudeModelOptions.ts";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -289,6 +290,9 @@ function makeClaudeTestTurnInput(input: {
     runtimePolicy: input.runtimePolicy ?? CLAUDE_TEST_RUNTIME_POLICY,
   };
 }
+
+// These tests predate the default Opus 5.5 cap; the cap has its own tests in claudeModelOptions.test.ts.
+beforeEach(() => setClaudeModelLimits({}));
 
 describe("ClaudeAdapterV2 native resume history", () => {
   const entry = (uuid: string, type: string, content: unknown) => ({

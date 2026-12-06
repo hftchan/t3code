@@ -29,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -233,6 +234,7 @@ import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
 import { MuseUsageHome } from "@t3tools/provider-muse/server";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
+import * as UsageLimitHistory from "./usage/limitHistory.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -729,6 +731,20 @@ const layerProviderInstallationRefresh = Layer.effectDiscard(
   }),
 );
 
+// Every 5 minutes, the session and weekly limit windows go to usage-limit-history.jsonl in the state dir.
+const layerUsageLimitHistory = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const registry = yield* ProviderRegistry.ProviderRegistry;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const { join } = yield* Path.Path;
+    yield* UsageLimitHistory.runLimitHistory({
+      file: join(stateDir, "usage-limit-history.jsonl"),
+      refresh: registry.refreshUsageLimits(),
+      getProviders: registry.getProviders,
+    }).pipe(Effect.forkScoped);
+  }),
+);
+
 // The desktop app and the background service start the server again after it exits.
 const layerServerRestart = Layer.effect(
   DatabaseStorage.ServerRestart,
@@ -790,6 +806,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
+  layerUsageLimitHistory,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),

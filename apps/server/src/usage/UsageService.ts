@@ -43,6 +43,7 @@ import type {
   TranscriptUsageFormat,
   UsageRecord,
 } from "@t3tools/provider-core/server/usage";
+import { GEMINI_WEB_LEDGER_PROVIDER, geminiWebUsageFormat } from "./geminiWebUsage.ts";
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";
 import {
   canonicalModelFilter,
@@ -85,7 +86,8 @@ const RATES_REFRESH_FLOOR_MS = 60 * 1000;
 
 // mtime slack includes writes just before local midnight on the window's first day.
 const MTIME_SLACK_MS = 36 * 60 * 60 * 1000;
-const MAX_HOURLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+// The weekly limit's tokens-per-1% rate needs a week of hourly buckets.
+const MAX_HOURLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 const STALE_TEMP_DIRECTORY_MS = 60 * 60 * 1000;
 
@@ -109,6 +111,7 @@ const transcriptFormats = new Map(
   transcriptReaders.map(({ reader }) => [reader.provider, reader.format] as const),
 );
 transcriptFormats.set("grok", grokUsageFormat);
+transcriptFormats.set(GEMINI_WEB_LEDGER_PROVIDER, geminiWebUsageFormat);
 
 interface TranscriptSource {
   readonly provider: UsageProviderKind;
@@ -482,6 +485,46 @@ export const make = Effect.gen(function* () {
         }),
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    const geminiWebDirectories = yield* Effect.forEach(
+      Object.values(settings.providerInstances).filter((instance) => {
+        if (
+          instance.driver !== "acpRegistry" ||
+          instance.usageAccess !== "allowed" ||
+          instance.enabled === false ||
+          providerInstanceConfigEnabledFlag(instance.config) === false
+        ) {
+          return false;
+        }
+        const cfg = instance.config as
+          | { source?: unknown; agentId?: unknown; commandArgs?: unknown }
+          | undefined;
+        if (cfg?.source !== "local") return false;
+        if (cfg.agentId === "gemini") return true;
+        return (
+          Array.isArray(cfg.commandArgs) &&
+          cfg.commandArgs.some((arg) => typeof arg === "string" && /fyb_acp\.py$/i.test(arg))
+        );
+      }),
+      (instance) =>
+        Effect.gen(function* () {
+          const environment = yield* mergeProviderInstanceEnvironment(
+            instance.environment?.filter(({ name }) => name.toUpperCase() === "FYB_HOME_DIR"),
+            hostEnvironment,
+          );
+          const home = yield* HostProcess.HomeDirectory;
+          return {
+            dir: path.resolve(
+              expandHomePath(environment.FYB_HOME_DIR?.trim() || path.join(home, ".fyb"), home),
+            ),
+            fileName: "usage.jsonl",
+          };
+        }),
+    );
+    sources.push({
+      provider: GEMINI_WEB_LEDGER_PROVIDER,
+      format: geminiWebUsageFormat,
+      directories: geminiWebDirectories,
+    });
     for (const { provider, format, directories } of sources) {
       for (const { dir: directory, fileName, refreshing } of directories) {
         if (refreshing) {
@@ -937,7 +980,7 @@ export const make = Effect.gen(function* () {
       if (durationMs <= 0 || durationMs > MAX_HOURLY_WINDOW_MS) {
         return yield* new UsageReadError({
           reason: "invalidWindow",
-          detail: "Hourly usage window must be greater than zero and at most 24 hours",
+          detail: "Hourly usage window must be greater than zero and at most 7 days",
         });
       }
       hourlyWindow = { sinceTimeMs, untilTimeMs };

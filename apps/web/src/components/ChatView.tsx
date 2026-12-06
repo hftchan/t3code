@@ -384,6 +384,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ComposerUsageMeter } from "./chat/ComposerUsageMeter";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -4111,6 +4112,18 @@ export default function ChatView(props: ChatViewProps) {
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
+                                }
+                                usageMeter={
+                                  activeProviderInstanceId === null ? undefined : (
+                                    <ComposerUsageMeter
+                                      providerInstanceId={activeProviderInstanceId}
+                                      model={activeUsageModel}
+                                      providers={providerStatuses}
+                                      sources={
+                                        serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                      }
+                                    />
+                                  )
                                 }
                                 onUsageLimitsCommand={
                                   usageLimitsOffered &&

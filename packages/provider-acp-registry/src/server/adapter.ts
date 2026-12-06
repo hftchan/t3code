@@ -246,6 +246,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       /^(?:mistral-)?vibe(?:-acp)?(\.exe|\.cmd)?$/i.test(
         options.settings.commandPath.split(/[\\/]/).pop() ?? "",
       ));
+  const isFybGemini =
+    options.settings.source === "local" &&
+    options.settings.commandArgs.some((arg) => /fyb_acp\.py$/i.test(arg));
   const runtimeOptions = isClaude
     ? {
         ...options,
@@ -288,8 +291,8 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
         : isOpenCode
           ? { extractElicitationForm: extractOpenCodeElicitationForm }
           : {}),
-    // glm-acp-agent is the one agent whose per-turn usage a live probe has verified.
-    ...(isGlm ? { reportsPerTurnPromptUsage: true } : {}),
+    // glm-acp-agent and fyb_acp.py report per-turn token usage on PromptResponse.
+    ...(isGlm || isFybGemini ? { reportsPerTurnPromptUsage: true } : {}),
     ...(watchKimiPromptOutcome === undefined
       ? {}
       : {

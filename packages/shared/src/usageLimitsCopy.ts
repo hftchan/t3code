@@ -236,3 +236,60 @@ export function formatResetsIn(
   if (style === "refill") return resolve(msg`↻ ${{ duration }}`);
   return resolve(msg`resets in ${{ duration }}`);
 }
+
+export interface ComposerUsageWindow {
+  readonly label: string;
+  readonly remaining: number;
+}
+
+export interface ComposerUsageSummary {
+  readonly notice: string | null;
+  readonly session: ComposerUsageWindow | null;
+  readonly weekly: ComposerUsageWindow | null;
+}
+
+export interface ComposerUsageRoom {
+  readonly id?: string;
+  readonly kind: ServerProviderUsageWindow["kind"];
+  readonly label: string;
+  readonly remaining: number;
+}
+
+function filterRoomsForModel(
+  rooms: readonly ComposerUsageRoom[],
+  model: string | null | undefined,
+): readonly ComposerUsageRoom[] {
+  const m = model?.trim();
+  if (!m) return rooms;
+  let matched: readonly ComposerUsageRoom[] = [];
+  if (/(?:gemini|orchestrator)/i.test(m)) {
+    matched = rooms.filter(
+      (room) =>
+        (room.id !== undefined && /^gemini-/i.test(room.id)) || /^gemini\b/i.test(room.label),
+    );
+  } else if (/(?:claude|gpt|opus|sonnet|haiku|\bo[134]\b)/i.test(m)) {
+    matched = rooms.filter(
+      (room) =>
+        (room.id !== undefined && /^3p-/i.test(room.id)) || /\b(?:claude|gpt)\b/i.test(room.label),
+    );
+  }
+  return matched.length > 0 ? matched : rooms;
+}
+
+/** The tightest session and weekly room for the active model group, so the composer shows whichever runs out first. */
+export function composerUsageSummary(
+  rooms: readonly ComposerUsageRoom[],
+  notice: string | null,
+  model?: string | null,
+): ComposerUsageSummary {
+  const scoped = filterRoomsForModel(rooms, model);
+  const tightest = (kind: "session" | "weekly"): ComposerUsageWindow | null => {
+    let best: ComposerUsageRoom | undefined;
+    for (const room of scoped) {
+      if (room.kind !== kind) continue;
+      if (best === undefined || room.remaining < best.remaining) best = room;
+    }
+    return best === undefined ? null : { label: best.label, remaining: best.remaining };
+  };
+  return { notice, session: tightest("session"), weekly: tightest("weekly") };
+}

@@ -1,8 +1,12 @@
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 
-import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
+import {
+  DEFAULT_CLAUDE_MODEL_LIMITS,
+  ProviderInstanceId,
+  type ModelSelection,
+} from "@t3tools/contracts";
 
-import { compileClaudeModelSelection } from "./claudeModelOptions.ts";
+import { compileClaudeModelSelection, setClaudeModelLimits } from "./claudeModelOptions.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   scopeClaudeModelCatalog,
@@ -18,6 +22,10 @@ const selection = (
 });
 
 describe("compileClaudeModelSelection", () => {
+  // These cases test the compile itself; the default Opus 5.5 cap is covered below.
+  beforeEach(() => setClaudeModelLimits({}));
+  afterEach(() => setClaudeModelLimits(DEFAULT_CLAUDE_MODEL_LIMITS));
+
   it("compiles context, effort, and settings together", () => {
     expect(
       compileClaudeModelSelection(
@@ -134,4 +142,45 @@ describe("compileClaudeModelSelection", () => {
       expect(unconfigured.settings).toEqual({});
     },
   );
+});
+
+describe("Claude model limits", () => {
+  afterEach(() => setClaudeModelLimits(DEFAULT_CLAUDE_MODEL_LIMITS));
+
+  it("caps Opus 5.5 at medium effort and turns fast mode and ultracode off by default", () => {
+    const compiled = compileClaudeModelSelection(
+      selection("claude-opus-5-5", [
+        { id: "effort", value: "max" },
+        { id: "fastMode", value: true },
+      ]),
+    );
+    expect(compiled.effort).toBe("medium");
+    expect(compiled.settings.fastMode).toBe(false);
+  });
+
+  it("applies the medium cap when the thread asks for no effort at all", () => {
+    expect(compileClaudeModelSelection(selection("claude-opus-5-5", [])).effort).toBe("medium");
+  });
+
+  it("leaves a model alone when its limit is removed", () => {
+    setClaudeModelLimits({});
+    expect(
+      compileClaudeModelSelection(selection("claude-opus-5-5", [{ id: "effort", value: "max" }]))
+        .effort,
+    ).toBe("max");
+  });
+
+  it("lets a model keep fast mode once its limit allows it", () => {
+    setClaudeModelLimits({
+      "claude-opus-5-5": { maxEffort: "max", allowFastMode: true, allowUltracode: true },
+    });
+    expect(
+      compileClaudeModelSelection(
+        selection("claude-opus-5-5", [
+          { id: "effort", value: "max" },
+          { id: "fastMode", value: true },
+        ]),
+      ).settings.fastMode,
+    ).toBe(true);
+  });
 });

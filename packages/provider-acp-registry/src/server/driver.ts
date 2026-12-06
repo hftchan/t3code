@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics globalDate:off
+import * as NodeFs from "node:fs";
+import * as NodeOs from "node:os";
+import * as NodePath from "node:path";
 import {
   officialAcpRegistryIconUrlForAgentId,
   ProviderDriverKind,
@@ -7,6 +12,7 @@ import {
   type CustomModelSetting,
   type ServerProvider,
   type ServerProviderModel,
+  type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -269,6 +275,79 @@ interface SnapshotIdentity {
   readonly continuationKey: string;
 }
 
+// Gemini Web's real cap is a usage cap, not a call count, and its size is unknown.
+// These budgets are guesses in tokens (estimated: chars/4); the labels show the raw total.
+const FYB_5H_TOKEN_BUDGET = 100_000;
+const FYB_WEEKLY_TOKEN_BUDGET = 1_000_000;
+
+function formatTokenCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+function readFybGeminiUsageLimits(checkedAt: string): ServerProviderUsageLimits | undefined {
+  try {
+    const fybHome = process.env.FYB_HOME_DIR?.trim() || NodePath.join(NodeOs.homedir(), ".fyb");
+    const logPath = NodePath.join(fybHome, "usage.jsonl");
+    if (!NodeFs.existsSync(logPath)) return undefined;
+    const nowSec = Date.now() / 1000;
+    const since5h = nowSec - 5 * 3600;
+    const since7d = nowSec - 7 * 86400;
+    let tokens5h = 0;
+    let tokens7d = 0;
+    let earliest5h: number | null = null;
+    for (const line of NodeFs.readFileSync(logPath, "utf8").split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        const rec = JSON.parse(line) as {
+          ts?: number;
+          backend?: string;
+          status?: string;
+          usage?: { input_tokens?: number; output_tokens?: number };
+        };
+        if (rec.backend !== "web") continue;
+        // Only replies Gemini actually gave (or limit hits) count; empty and error turns don't.
+        if (rec.status !== "ok" && rec.status !== "limit") continue;
+        const ts = typeof rec.ts === "number" ? rec.ts : 0;
+        const tokens = (rec.usage?.input_tokens ?? 0) + (rec.usage?.output_tokens ?? 0);
+        if (ts >= since7d) {
+          tokens7d += tokens;
+          if (ts >= since5h) {
+            tokens5h += tokens;
+            if (earliest5h === null || ts < earliest5h) earliest5h = ts;
+          }
+        }
+      } catch {
+        // skip malformed line
+      }
+    }
+    const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+    return {
+      checkedAt,
+      windows: [
+        {
+          id: "fyb-5h",
+          kind: "session",
+          label: `5-hour (${formatTokenCount(tokens5h)} / ${formatTokenCount(FYB_5H_TOKEN_BUDGET)} tokens)`,
+          usedPercent: clamp((tokens5h / FYB_5H_TOKEN_BUDGET) * 100),
+          windowDurationMins: 300,
+          ...(earliest5h !== null ? { resetsAt: new Date((earliest5h + 5 * 3600) * 1000).toISOString() } : {}),
+        },
+        {
+          id: "fyb-weekly",
+          kind: "weekly",
+          label: `Weekly (${formatTokenCount(tokens7d)} / ${formatTokenCount(FYB_WEEKLY_TOKEN_BUDGET)} tokens)`,
+          usedPercent: clamp((tokens7d / FYB_WEEKLY_TOKEN_BUDGET) * 100),
+          windowDurationMins: 7 * 24 * 60,
+        },
+      ],
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function baseSnapshot(
   input: SnapshotIdentity & {
     readonly settings: AcpRegistrySettings;
@@ -285,15 +364,20 @@ function baseSnapshot(
 ): ServerProvider {
   const iconUrl =
     input.settings.source === "local"
-      ? null
+      ? officialAcpRegistryIconUrlForAgentId(input.settings.agentId)
       : (resolveOfficialAcpRegistryIconUrl(input.probe?.probe.icon) ??
         officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
+  const usageLimits =
+    input.settings.source === "local" && input.settings.agentId === "gemini"
+      ? readFybGeminiUsageLimits(input.checkedAt)
+      : undefined;
   return {
     instanceId: input.instanceId,
     driver: DRIVER_KIND,
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     ...(iconUrl ? { iconUrl } : {}),
+    ...(usageLimits ? { usageLimits } : {}),
     continuation: { groupKey: input.continuationKey },
     enabled: input.settings.enabled,
     installed: input.installed,

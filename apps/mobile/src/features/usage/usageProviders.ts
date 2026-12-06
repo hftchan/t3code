@@ -15,10 +15,13 @@ export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
   "antigravity",
   "pi",
   "muse",
+  "gemini",
 ];
 
 export function usageProviderKind(driver: string): UsageProviderKind | null {
   if (driver === "claudeAgent") return "claude";
+  // Same mapping as the web usage page: Gemini Web is an ACP registry instance.
+  if (driver === "acpRegistry") return "gemini";
   return PROVIDER_ORDER.find((kind) => kind === driver) ?? null;
 }
 
@@ -31,6 +34,7 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   antigravity: "Antigravity",
   pi: "Pi",
   muse: "Muse Code",
+  gemini: "Gemini Web",
 };
 
 export function useProviderColors(): Record<UsageProviderKind, string> {

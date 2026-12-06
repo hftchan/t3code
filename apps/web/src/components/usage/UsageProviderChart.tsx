@@ -7,12 +7,19 @@ import type { DailyTotals, HourlyTotals } from "@t3tools/shared/usageMerge";
 import {
   formatDayShort,
   formatHourShort,
+  formatPercent,
   formatTokens,
   formatUsd,
 } from "@t3tools/shared/usageFormat";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
+import {
+  percentOfLimit,
+  percentOfLimitFromUsage,
+  type QuotaRate,
+} from "@t3tools/shared/usageQuota";
 import { cn } from "~/lib/utils";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
+import type { ChartResetMarker } from "./usageQuotaRates";
 import { observeResize } from "~/lib/observeResize";
 
 const VIEW_WIDTH = 960;
@@ -21,7 +28,13 @@ const TICK_COUNT = 4;
 const PLOT_TOP = 8;
 const NONE_LOADING: ReadonlySet<UsageProviderKind> = new Set();
 
-export type UsageChartMetric = "tokens" | "cost";
+export type UsageChartMetric = "tokens" | "cost" | "usage";
+
+/** Tokens per 1% of each provider's own weekly limit. Missing or null means no rate yet. */
+export type TokensPerPct = ReadonlyMap<UsageProviderKind, number | null>;
+const NO_RATES: TokensPerPct = new Map();
+const NO_QUOTA_RATES: ReadonlyMap<UsageProviderKind, QuotaRate> = new Map();
+const NO_RESET_MARKERS: readonly ChartResetMarker[] = [];
 
 interface UsageProviderChartProps {
   readonly providers: readonly UsageProviderKind[];
@@ -31,6 +44,9 @@ interface UsageProviderChartProps {
   readonly hours: readonly string[];
   readonly hourly: readonly HourlyTotals[];
   readonly metric: UsageChartMetric;
+  readonly tokensPerPct?: TokensPerPct;
+  readonly quotaRates?: ReadonlyMap<UsageProviderKind, QuotaRate>;
+  readonly resetMarkers?: readonly ChartResetMarker[];
   readonly referenceTime: string | undefined;
   readonly resolution: "day" | "hour";
   readonly timeZone: string;
@@ -54,22 +70,32 @@ function valueFor(
   totals: DailyTotals | HourlyTotals | undefined,
   provider: UsageProviderKind,
   metric: UsageChartMetric,
+  tokensPerPct: TokensPerPct,
+  quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate>,
 ): number {
   const entry = totals?.byProvider.get(provider);
   if (entry === undefined) return 0;
-  return metric === "tokens" ? entry.totalTokens : entry.costUsd;
+  if (metric === "tokens") return entry.totalTokens;
+  if (metric === "cost") return entry.costUsd;
+  const rate = quotaRates.get(provider);
+  if (rate !== undefined) {
+    return percentOfLimitFromUsage(entry, rate) ?? 0;
+  }
+  return percentOfLimit(entry.totalTokens, tokensPerPct.get(provider) ?? null) ?? 0;
 }
 
 export function buildPeriodColumns(
   periods: readonly string[],
   byPeriod: ReadonlyMap<string, DailyTotals | HourlyTotals>,
   metric: UsageChartMetric,
+  tokensPerPct: TokensPerPct = NO_RATES,
+  quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate> = NO_QUOTA_RATES,
 ): readonly DayColumn[] {
   return periods.map((period) => {
     const entry = byPeriod.get(period);
     const bands = PROVIDER_ORDER.map((provider) => ({
       provider,
-      value: valueFor(entry, provider, metric),
+      value: valueFor(entry, provider, metric, tokensPerPct, quotaRates),
     }));
     return { bands, total: bands.reduce((sum, band) => sum + band.value, 0) };
   });
@@ -204,8 +230,10 @@ export function buildChart(
   metric: UsageChartMetric,
   providers: readonly UsageProviderKind[],
   loadingProviders: ReadonlySet<UsageProviderKind>,
+  tokensPerPct: TokensPerPct = NO_RATES,
+  quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate> = NO_QUOTA_RATES,
 ) {
-  const columns = buildPeriodColumns(periods, byPeriod, metric);
+  const columns = buildPeriodColumns(periods, byPeriod, metric, tokensPerPct, quotaRates);
   // Labels show whole tokens or whole cents, so finer steps would repeat a label.
   const scale = chartScale(columns, loadingProviders, metric === "tokens" ? 1 : 0.01);
   const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
@@ -425,6 +453,9 @@ export function UsageProviderChart({
   hours,
   hourly,
   metric,
+  tokensPerPct = NO_RATES,
+  quotaRates = NO_QUOTA_RATES,
+  resetMarkers = NO_RESET_MARKERS,
   referenceTime,
   resolution,
   timeZone,
@@ -444,12 +475,36 @@ export function UsageProviderChart({
     metric,
     providers,
     loadingProviders,
+    tokensPerPct,
+    quotaRates,
   );
+
+  const visibleResetMarkers = (() => {
+    if (resetMarkers.length === 0 || periods.length < 2) return [];
+    const first = periods[0];
+    const last = periods[periods.length - 1];
+    if (first === undefined || last === undefined) return [];
+    const firstMs = resolution === "hour" ? Date.parse(first) : Date.parse(`${first}T00:00:00Z`);
+    const lastMs = resolution === "hour" ? Date.parse(last) : Date.parse(`${last}T23:59:59.999Z`);
+    if (!Number.isFinite(firstMs) || !Number.isFinite(lastMs) || lastMs <= firstMs) return [];
+    const providerSet = new Set(providers);
+    return resetMarkers.flatMap((marker) => {
+      if (!providerSet.has(marker.provider)) return [];
+      if (marker.atMs < firstMs || marker.atMs > lastMs) return [];
+      const x = ((marker.atMs - firstMs) / (lastMs - firstMs)) * VIEW_WIDTH;
+      return [{ ...marker, x }];
+    });
+  })();
 
   const toY = (value: number) => valueToY(value, scale.max);
   const seriesClassName = (loading: boolean) =>
     cn("transition-opacity", loading && "opacity-40 delay-150");
-  const format = metric === "tokens" ? formatTokens : (value: number) => formatUsd(value, locale);
+  const format =
+    metric === "tokens"
+      ? formatTokens
+      : metric === "usage"
+        ? (value: number) => formatPercent(value / 100)
+        : (value: number) => formatUsd(value, locale);
   const formatPeriod = (period: string) =>
     resolution === "hour"
       ? formatHourShort(period, timeZone, hour12, locale)
@@ -522,6 +577,22 @@ export function UsageProviderChart({
               vectorEffect="non-scaling-stroke"
             />
           ))}
+          {visibleResetMarkers.map((marker) => (
+            <g key={marker.key}>
+              <line
+                x1={marker.x}
+                x2={marker.x}
+                y1={PLOT_TOP}
+                y2={VIEW_HEIGHT}
+                stroke={PROVIDER_PRESENTATION[marker.provider].color}
+                strokeOpacity={0.65}
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
+              />
+              <title>{marker.label}</title>
+            </g>
+          ))}
         </UsageChartPlot>
       </div>
 
@@ -550,10 +621,14 @@ export function UsageProviderChart({
             {resolution === "hour"
               ? metric === "tokens"
                 ? gt`Hourly processed tokens by provider`
-                : gt`Hourly cost by provider`
+                : metric === "usage"
+                  ? gt`Hourly usage, percent of weekly limit, by provider`
+                  : gt`Hourly cost by provider`
               : metric === "tokens"
                 ? gt`Daily processed tokens by provider`
-                : gt`Daily cost by provider`}
+                : metric === "usage"
+                  ? gt`Daily usage, percent of weekly limit, by provider`
+                  : gt`Daily cost by provider`}
           </caption>
           <thead>
             <tr>

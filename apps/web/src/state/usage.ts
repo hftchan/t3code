@@ -160,6 +160,8 @@ function deriveSelection(
   environments: readonly EnvironmentUsageStatus[],
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
   hiddenProviders: ReadonlySet<UsageProviderKind>,
+  selectionKey: string | null,
+  hiddenKey: string,
 ) {
   const selectedEnvironments =
     selectedEnvironmentIds === null
@@ -167,8 +169,8 @@ function deriveSelection(
       : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
   return {
     environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
+    selectionKey,
+    hiddenKey,
     selectedEnvironments,
     merged: mergeAnsweredUsage(withoutProviders(selectedEnvironments, hiddenProviders)),
   };
@@ -187,19 +189,28 @@ export function useUsage(
     sinceTime: input.sinceTime,
     untilTime: input.untilTime,
   });
+  const selectionKey =
+    selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds].toSorted().join(",");
+  const hiddenKey = [...hiddenProviders].toSorted().join(",");
   const atom = usageByWindowAtom(windowKey);
   const environments = useAtomValue(atom);
-  // Identity-based render sync needs a derivation retained by inputs across renders.
+  // Value-keyed render sync avoids infinite loops when callers pass fresh Set/window instances.
   const [derived, setDerived] = useState(() =>
-    deriveSelection(environments, selectedEnvironmentIds, hiddenProviders),
+    deriveSelection(environments, selectedEnvironmentIds, hiddenProviders, selectionKey, hiddenKey),
   );
   let current = derived;
   if (
     derived.environments !== environments ||
-    derived.selectedEnvironmentIds !== selectedEnvironmentIds ||
-    derived.hiddenProviders !== hiddenProviders
+    derived.selectionKey !== selectionKey ||
+    derived.hiddenKey !== hiddenKey
   ) {
-    current = deriveSelection(environments, selectedEnvironmentIds, hiddenProviders);
+    current = deriveSelection(
+      environments,
+      selectedEnvironmentIds,
+      hiddenProviders,
+      selectionKey,
+      hiddenKey,
+    );
     setDerived(current);
   }
   const { selectedEnvironments, merged } = current;
@@ -229,28 +240,30 @@ export function useUsage(
 
   const [lastAnswered, setLastAnswered] = useState<
     | (NonNullable<UsageView["shown"]> & {
-        readonly selection: typeof selectedEnvironmentIds;
-        readonly hidden: typeof hiddenProviders;
+        readonly windowKey: string;
+        readonly selectionKey: string | null;
+        readonly hiddenKey: string;
       })
     | null
   >(null);
   if (
     answeredCount > 0 &&
     (lastAnswered?.merged !== merged ||
-      lastAnswered.window !== input ||
-      lastAnswered.selection !== selectedEnvironmentIds ||
-      lastAnswered.hidden !== hiddenProviders)
+      lastAnswered.windowKey !== windowKey ||
+      lastAnswered.selectionKey !== selectionKey ||
+      lastAnswered.hiddenKey !== hiddenKey)
   ) {
     setLastAnswered({
       window: input,
+      windowKey,
       merged,
       environments: selectedEnvironments,
-      selection: selectedEnvironmentIds,
-      hidden: hiddenProviders,
+      selectionKey,
+      hiddenKey,
     });
   }
   const kept =
-    lastAnswered?.selection === selectedEnvironmentIds && lastAnswered.hidden === hiddenProviders
+    lastAnswered?.selectionKey === selectionKey && lastAnswered.hiddenKey === hiddenKey
       ? lastAnswered
       : null;
   const fresh = { window: input, merged, environments: selectedEnvironments };

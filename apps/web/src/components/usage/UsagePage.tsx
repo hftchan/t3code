@@ -1,5 +1,11 @@
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
-import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
+import {
+  collectLimitAccounts,
+  collectLimitPools,
+  usesChatGptSharing,
+} from "@t3tools/shared/usageLimits";
+import { percentOfLimitFromUsage, type QuotaRate } from "@t3tools/shared/usageQuota";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
@@ -12,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -29,6 +35,7 @@ import {
   type DailyTotals,
   type HourlyTotals,
   type MergedUsage,
+  type ModelTotals,
 } from "@t3tools/shared/usageMerge";
 
 import { cn } from "../../lib/utils";
@@ -80,7 +87,14 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
-import { UsageProviderChart } from "./UsageProviderChart";
+import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
+import {
+  filterUsageSinceReset,
+  resetStartByProvider,
+  weeklyQuotaRates,
+  weeklyResetMarkers,
+  type ChartResetMarker,
+} from "./usageQuotaRates";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
 import {
@@ -108,6 +122,13 @@ import {
   saveUsagePagePreferences,
   type UsagePagePreferences,
 } from "./usagePagePreferences";
+
+const QUOTA_WINDOW_DAYS = 7;
+
+/** A usage percent from `percentOfLimit`, where null means no rate yet. */
+function formatUsageOrDash(percent: number | null): string {
+  return percent === null ? "-" : formatPercent(percent / 100);
+}
 
 function isUsageMetric(value: string | null | undefined): value is UsageMetric {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -199,6 +220,7 @@ export function UsagePage() {
       preferences.windowDays === 1 ? "hour" : "day",
     ),
   }));
+  const [sinceReset, setSinceReset] = useState(false);
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -228,6 +250,21 @@ export function UsagePage() {
   const presentationsWithProviders = useAtomValue(
     environmentPresentations.presentationsWithProvidersAtom,
   );
+  // A week of hourly usage, whatever period is shown, so each provider's weekly limit has its tokens.
+  const nowMinute = useNowMinute();
+  const quotaNowMs = Date.parse(`${nowMinute}:00Z`);
+  const quotaWindow = useMemo(
+    () => makeWindow(QUOTA_WINDOW_DAYS, new Date(quotaNowMs), "hour"),
+    [quotaNowMs],
+  );
+  const quotaUsage = useUsage(quotaWindow, selectedEnvironmentIds, hiddenProviders);
+  const selectedPresentations =
+    selectedEnvironmentIds === null
+      ? presentationsWithProviders
+      : new Map([...presentationsWithProviders].filter(([id]) => selectedEnvironmentIds.has(id)));
+  const limitPools = collectLimitPools(collectLimitAccounts(selectedPresentations), quotaNowMs);
+  const quotaRates = weeklyQuotaRates(limitPools, quotaUsage.merged.hourly);
+  const resetMarkers = weeklyResetMarkers(limitPools);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -252,6 +289,7 @@ export function UsagePage() {
   };
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
+    setSinceReset(false);
     updatePreferences({ windowDays: days });
     setWindowSelection({
       days,
@@ -357,14 +395,33 @@ export function UsagePage() {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider limits from the server when the connected environment set changes
   useEffect(() => {
-    if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
-  }, [showingLimits, connectedLimitsEnvironments]);
+    // The Usage tab's weekly percent comes from the same limit readings, so it loads them too.
+    if ((showingLimits || metric === "usage") && connectedLimitsEnvironments) autoRefreshLimits();
+  }, [showingLimits, metric, connectedLimitsEnvironments]);
 
-  const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
+  const resetStarts = resetStartByProvider(resetMarkers);
+  const displayWindow = sinceReset ? quotaWindow : shownWindow;
+  const displayMerged = sinceReset ? filterUsageSinceReset(quotaUsage.merged, resetStarts) : merged;
+  const displayHourly = sinceReset ? true : shownHourly;
+  const earliestResetMs =
+    sinceReset && resetStarts.size > 0 ? Math.min(...resetStarts.values()) : null;
+  const HOUR_MS = 60 * 60_000;
+  const displaySinceTime = (() => {
+    if (!sinceReset || earliestResetMs === null || displayWindow.sinceTime === undefined) {
+      return displayWindow.sinceTime;
+    }
+    const baseMs = Date.parse(displayWindow.sinceTime);
+    if (!Number.isFinite(baseMs)) return displayWindow.sinceTime;
+    // Step forward in whole hours from the window's own anchor so keys match rolling hourly buckets.
+    const offsetHours = Math.max(0, Math.floor((earliestResetMs - baseMs) / HOUR_MS));
+    return new Date(baseMs + offsetHours * HOUR_MS).toISOString();
+  })();
+
+  const days = enumerateDays(displayWindow.sinceDay, displayWindow.untilDay);
   const hours =
-    shownWindow.sinceTime === undefined || shownWindow.untilTime === undefined
+    displaySinceTime === undefined || displayWindow.untilTime === undefined
       ? []
-      : enumerateHourStarts(shownWindow.sinceTime, shownWindow.untilTime);
+      : enumerateHourStarts(displaySinceTime, displayWindow.untilTime);
   const showChatGptSharing =
     !hiddenProviders.has("codex") &&
     [...presentationsWithProviders].some(
@@ -373,10 +430,11 @@ export function UsagePage() {
         (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
 
-  const windowLabel =
-    shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
-      ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+  const windowLabel = sinceReset
+    ? gt`Since each provider's last weekly reset`
+    : displayHourly && displaySinceTime !== undefined && displayWindow.untilTime !== undefined
+      ? gt`${{ start: formatDateTimeShort(displaySinceTime, displayWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(displayWindow.untilTime, displayWindow.timeZone, hour12, locale) }}`
+      : gt`${{ start: formatDayShort(displayWindow.sinceDay, locale) }} to ${{ end: formatDayShort(displayWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
@@ -422,12 +480,19 @@ export function UsagePage() {
           <ToggleGroup
             aria-label={gt`Usage period`}
             variant="segmented"
-            value={[String(windowDays)]}
+            value={[sinceReset ? "reset" : String(windowDays)]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value) selectWindow(Number(value));
+              if (value === "reset") {
+                setSinceReset(true);
+              } else if (value) {
+                selectWindow(Number(value));
+              }
             }}
           >
+            <Toggle value="reset" title={gt`Usage since each provider's last weekly reset`}>
+              {gt`Since reset`}
+            </Toggle>
             {WINDOW_OPTIONS.map((option) => (
               <Toggle key={option.days} value={String(option.days)} title={shortcutTitle(option)}>
                 {m(option.label)}
@@ -463,16 +528,30 @@ export function UsagePage() {
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
-          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
+          <Select
+            value={sinceReset ? "reset" : String(windowDays)}
+            onValueChange={(value) => {
+              if (value === "reset") {
+                setSinceReset(true);
+              } else if (value) {
+                selectWindow(Number(value));
+              }
+            }}
+          >
             <SelectTrigger
               aria-label={gt`Usage period`}
               size="compact"
               variant="ghost"
               className="w-auto min-w-0"
             >
-              <SelectValue>{windowOptionLabel && m(windowOptionLabel)}</SelectValue>
+              <SelectValue>
+                {sinceReset ? gt`Since reset` : windowOptionLabel && m(windowOptionLabel)}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem value="reset" title={gt`Usage since each provider's last weekly reset`}>
+                {gt`Since reset`}
+              </SelectItem>
               {WINDOW_OPTIONS.map((option) => (
                 <SelectItem
                   key={option.days}
@@ -563,13 +642,15 @@ export function UsagePage() {
               </div>
             ) : (
               <UsageOverview
-                merged={merged}
-                shownWindow={shownWindow}
+                merged={displayMerged}
+                shownWindow={displayWindow}
                 hour12={hour12}
                 days={days}
                 hours={hours}
-                showingKept={showingKept}
-                metric={metric === "tokens" ? "tokens" : "cost"}
+                showingKept={sinceReset ? false : showingKept}
+                metric={metric}
+                quotaRates={quotaRates}
+                resetMarkers={resetMarkers}
                 selectedEnvironments={selectedEnvironments}
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
@@ -584,7 +665,7 @@ export function UsagePage() {
         <UsageModelDialogHost
           models={merged.models}
           environments={shown?.environments ?? selectedEnvironments}
-          metric={metric === "tokens" ? "tokens" : "cost"}
+          metric={metric === "cost" ? "cost" : "tokens"}
           chartWindow={{
             days,
             hours,
@@ -618,6 +699,8 @@ function UsageOverview({
   hours,
   showingKept,
   metric,
+  quotaRates,
+  resetMarkers,
   selectedEnvironments,
   hiddenProviders,
   refreshingUsage,
@@ -630,7 +713,9 @@ function UsageOverview({
   readonly days: readonly string[];
   readonly hours: readonly string[];
   readonly showingKept: boolean;
-  readonly metric: "tokens" | "cost";
+  readonly metric: UsageChartMetric;
+  readonly quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate>;
+  readonly resetMarkers: readonly ChartResetMarker[];
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
@@ -670,15 +755,42 @@ function UsageOverview({
   const breakdownPeriods: readonly (DailyTotals | HourlyTotals)[] = (
     shownHourly ? merged.hourly : merged.daily
   ).toReversed();
+  // Usage is a percent of each provider's own weekly limit, so a model's share of it depends on its provider.
+  const tokensPerPctOf = (provider: UsageProviderKind) =>
+    quotaRates.get(provider)?.tokensPerPct ?? null;
+  const modelValue = (model: ModelTotals) =>
+    metric === "tokens"
+      ? model.totalTokens
+      : metric === "usage"
+        ? (percentOfLimitFromUsage(model, quotaRates.get(model.provider)) ?? 0)
+        : model.costUsd;
   const breakdownModels =
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
-      : merged.models;
+      : breakdown === "model" && metric === "usage"
+        ? [...merged.models].toSorted((left, right) => modelValue(right) - modelValue(left))
+        : merged.models;
   const breakdownPeak = breakdownModels.reduce(
-    (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
+    (peak, model) => Math.max(peak, modelValue(model)),
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const tokensPerPctByProvider = new Map(
+    [...quotaRates].map(([provider, rate]) => [provider, rate.tokensPerPct] as const),
+  );
+  const usageTotalPercent = merged.providers.reduce<number | null>((sum, totals) => {
+    const percent = percentOfLimitFromUsage(totals, quotaRates.get(totals.provider));
+    return percent === null ? sum : (sum ?? 0) + percent;
+  }, null);
+  const usageCaption = (provider: UsageProviderKind) => {
+    const rate = quotaRates.get(provider);
+    const tokensPerPct = rate?.tokensPerPct ?? null;
+    if (rate === undefined || tokensPerPct === null) {
+      return gt`No weekly limit reading to convert with yet`;
+    }
+    const costPerPct = rate.costPerPct === null ? "-" : formatUsd(rate.costPerPct, locale);
+    return gt`${{ tokens: formatTokens(tokensPerPct) }} tokens per 1% · ${{ cost: costPerPct }} per 1%`;
+  };
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -698,7 +810,11 @@ function UsageOverview({
             >
               {metric === "cost"
                 ? formatUsd(merged.costUsd, locale)
-                : formatTokens(merged.totalTokens)}
+                : metric === "usage"
+                  ? usageTotalPercent === null
+                    ? "-"
+                    : formatPercent(usageTotalPercent / 100)
+                  : formatTokens(merged.totalTokens)}
             </p>
             <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <span>
@@ -712,6 +828,7 @@ function UsageOverview({
                   )}`}
                 </span>
                 {metric === "cost" && ` · ${gt`API estimate`}`}
+                {metric === "usage" && ` · ${gt`Each provider's own weekly limit`}`}
               </span>
               {metric === "cost" && merged.costQuality.unpricedShare > 0 && (
                 <Popover>
@@ -788,7 +905,17 @@ function UsageOverview({
                       ? "-"
                       : metric === "cost"
                         ? formatUsd(totals?.costUsd ?? 0, locale)
-                        : formatTokens(totals?.totalTokens ?? 0)}
+                        : metric === "usage"
+                          ? formatUsageOrDash(
+                              percentOfLimitFromUsage(
+                                {
+                                  totalTokens: totals?.totalTokens ?? 0,
+                                  costUsd: totals?.costUsd ?? 0,
+                                },
+                                quotaRates.get(provider),
+                              ),
+                            )
+                          : formatTokens(totals?.totalTokens ?? 0)}
                   </dd>
                 </dl>
                 <p
@@ -798,7 +925,9 @@ function UsageOverview({
                     awaitingData && "invisible",
                   )}
                 >
-                  {metric === "cost"
+                  {metric === "usage"
+                    ? usageCaption(provider)
+                    : metric === "cost"
                     ? gt`${{ share: formatPercent(share) }} of cost · ${{ tokens: formatTokens(totals?.totalTokens ?? 0) }} ${plural(
                         { n: Math.round(totals?.totalTokens ?? 0) },
                         {
@@ -818,10 +947,14 @@ function UsageOverview({
             {shownHourly
               ? metric === "tokens"
                 ? gt`Hourly processed tokens`
-                : gt`Hourly cost`
+                : metric === "usage"
+                  ? gt`Hourly usage, percent of weekly limit`
+                  : gt`Hourly cost`
               : metric === "tokens"
                 ? gt`Daily processed tokens`
-                : gt`Daily cost`}
+                : metric === "usage"
+                  ? gt`Daily usage, percent of weekly limit`
+                  : gt`Daily cost`}
           </h2>
           <UsageProviderChart
             providers={activeProviders}
@@ -831,6 +964,9 @@ function UsageOverview({
             hours={hours}
             hourly={merged.hourly}
             metric={metric}
+            tokensPerPct={tokensPerPctByProvider}
+            quotaRates={quotaRates}
+            resetMarkers={resetMarkers}
             referenceTime={shownWindow.untilTime}
             resolution={shownHourly ? "hour" : "day"}
             timeZone={shownWindow.timeZone}
@@ -876,7 +1012,7 @@ function UsageOverview({
         <section
           className={cn("grid gap-x-12 gap-y-8 lg:grid-cols-2", figureClass(loadingPartial))}
         >
-          {metric === "tokens" ? (
+          {metric !== "cost" ? (
             <UsageShareBar
               label={gt`Tokens by type`}
               segments={tokenTypeSegments(merged)}
@@ -958,9 +1094,9 @@ function UsageOverview({
               ) : (
                 breakdownModels.map((model, index) => {
                   const key = `${model.provider}:${model.model}`;
-                  const value = metric === "tokens" ? model.totalTokens : model.costUsd;
+                  const value = modelValue(model);
                   const hasBar = value > 0 && breakdownPeak > 0;
-                  const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
+                  const share = modelShare(model, metric === "cost" ? "cost" : "tokens");
                   const rowFigures = figureClass(loadingProviders.has(model.provider));
                   return (
                     <tr

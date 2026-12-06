@@ -30,6 +30,19 @@ describe("buildPeriodColumns", () => {
     ],
   ]);
 
+  it("shows usage as a percent of each provider's own weekly limit", () => {
+    const rates = new Map([
+      ["codex" as const, 10],
+      ["claude" as const, 50],
+    ]);
+    const [first] = buildPeriodColumns(days, byDay, "usage", rates);
+    const value = (provider: string) => first?.bands.find((band) => band.provider === provider)?.value;
+
+    expect(value("codex")).toBe(10);
+    expect(value("claude")).toBe(4);
+    expect(value("pi")).toBe(0);
+  });
+
   it("keeps band values absolute rather than cumulative", () => {
     const [first] = buildPeriodColumns(days, byDay, "cost");
 
@@ -42,6 +55,7 @@ describe("buildPeriodColumns", () => {
       { provider: "antigravity", value: 0 },
       { provider: "pi", value: 5 },
       { provider: "muse", value: 7 },
+      { provider: "gemini", value: 0 },
     ]);
   });
 });

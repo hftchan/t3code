@@ -455,6 +455,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./usageQuota": {
+      "types": "./src/usageQuota.ts",
+      "import": "./src/usageQuota.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

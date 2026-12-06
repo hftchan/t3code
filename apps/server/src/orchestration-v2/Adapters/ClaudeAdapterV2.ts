@@ -198,6 +198,7 @@ import {
 } from "../../provider/Drivers/ClaudeSkills.ts";
 import {
   compileClaudeModelSelection,
+  setClaudeModelLimits,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
@@ -14437,6 +14438,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.cwd,
             launchArgSettings,
           );
+          if (Option.isSome(serverSettings)) {
+            // Read per turn so a changed cap applies to the next turn without a restart.
+            const limits = yield* serverSettings.value.getSettings.pipe(
+              Effect.map((settings) => settings.claudeModelLimits),
+              Effect.orElseSucceed(() => undefined),
+            );
+            if (limits !== undefined) setClaudeModelLimits(limits);
+          }
           let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
