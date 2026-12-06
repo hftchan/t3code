@@ -1,5 +1,5 @@
 import type { UsageProviderKind } from "@t3tools/contracts";
-import type { HourlyTotals, MergedUsage, ProviderTotals } from "@t3tools/shared/usageMerge";
+import type { HourlyTotals, MergedUsage, ModelTotals, ProviderTotals } from "@t3tools/shared/usageMerge";
 import type { LimitPool } from "@t3tools/shared/usageLimits";
 import { quotaRate, quotaWindowStartMs, type QuotaRate } from "@t3tools/shared/usageQuota";
 
@@ -212,4 +212,40 @@ export function filterUsageSinceReset(
     totalTokens,
     totalCostUsd,
   };
+}
+
+const THINKING_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max|thinking)$/i;
+
+/** Strips a trailing thinking/effort suffix (e.g. `-low`, `-medium`, `-high`) from a model id. */
+export function stripThinkingSuffix(model: string): string {
+  return model.replace(THINKING_SUFFIX_RE, "");
+}
+
+/**
+ * Merges `ModelTotals` rows that only differ by a trailing thinking/effort suffix so the user can
+ * toggle between viewing one combined row per model vs. split by thinking level.
+ */
+export function mergeModelsByBaseName(models: readonly ModelTotals[]): readonly ModelTotals[] {
+  const byKey = new Map<string, ModelTotals>();
+  for (const entry of models) {
+    const baseModel = stripThinkingSuffix(entry.model);
+    const key = `${entry.provider}:${baseModel}`;
+    const existing = byKey.get(key);
+    if (existing === undefined) {
+      byKey.set(key, baseModel === entry.model ? entry : { ...entry, model: baseModel });
+      continue;
+    }
+    byKey.set(key, {
+      ...existing,
+      inputTokens: existing.inputTokens + entry.inputTokens,
+      outputTokens: existing.outputTokens + entry.outputTokens,
+      cacheReadTokens: existing.cacheReadTokens + entry.cacheReadTokens,
+      cacheWriteTokens: existing.cacheWriteTokens + entry.cacheWriteTokens,
+      reasoningTokens: existing.reasoningTokens + entry.reasoningTokens,
+      totalTokens: existing.totalTokens + entry.totalTokens,
+      costUsd: existing.costUsd + entry.costUsd,
+      sessionCount: existing.sessionCount + entry.sessionCount,
+    });
+  }
+  return [...byKey.values()];
 }

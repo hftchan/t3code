@@ -90,6 +90,7 @@ import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
 import {
   filterUsageSinceReset,
+  mergeModelsByBaseName,
   resetStartByProvider,
   weeklyQuotaRates,
   weeklyResetMarkers,
@@ -726,6 +727,7 @@ function UsageOverview({
   const locale = useLocale();
   const m = useMessages();
   const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  const [splitByThinking, setSplitByThinking] = useState(true);
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -764,12 +766,13 @@ function UsageOverview({
       : metric === "usage"
         ? (percentOfLimitFromUsage(model, quotaRates.get(model.provider)) ?? 0)
         : model.costUsd;
+  const sourceModels = splitByThinking ? merged.models : mergeModelsByBaseName(merged.models);
   const breakdownModels =
     breakdown === "model" && metric === "tokens"
-      ? sortModelsByTokens(merged.models)
+      ? sortModelsByTokens(sourceModels)
       : breakdown === "model" && metric === "usage"
-        ? [...merged.models].toSorted((left, right) => modelValue(right) - modelValue(left))
-        : merged.models;
+        ? [...sourceModels].toSorted((left, right) => modelValue(right) - modelValue(left))
+        : sourceModels;
   const breakdownPeak = breakdownModels.reduce(
     (peak, model) => Math.max(peak, modelValue(model)),
     0,
@@ -1057,15 +1060,32 @@ function UsageOverview({
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>
           </h2>
-          <ToggleGroup
-            aria-label={gt`Usage breakdown`}
-            variant="segmented"
-            value={[breakdown]}
-            onValueChange={(next) => {
-              const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
-            }}
-          >
+          <div className="flex items-center gap-2">
+            {breakdown === "model" ? (
+              <ToggleGroup
+                aria-label={gt`Thinking level grouping`}
+                variant="segmented"
+                value={[splitByThinking ? "split" : "grouped"]}
+                onValueChange={(next) => {
+                  const value = next[0];
+                  if (value === "split" || value === "grouped") {
+                    setSplitByThinking(value === "split");
+                  }
+                }}
+              >
+                <Toggle value="grouped">{gt`One model`}</Toggle>
+                <Toggle value="split">{gt`Split thinking`}</Toggle>
+              </ToggleGroup>
+            ) : null}
+            <ToggleGroup
+              aria-label={gt`Usage breakdown`}
+              variant="segmented"
+              value={[breakdown]}
+              onValueChange={(next) => {
+                const value = next[0];
+                if (value === "model" || value === "time") setBreakdown(value);
+              }}
+            >
             {(
               [
                 { value: "model", label: gt`Model` },
@@ -1077,6 +1097,7 @@ function UsageOverview({
               </Toggle>
             ))}
           </ToggleGroup>
+          </div>
         </div>
 
         {breakdown === "model" ? (
