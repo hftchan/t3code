@@ -175,9 +175,14 @@ export function filterUsageSinceReset(
     }
   }
 
+  const providerCostRatio = new Map<UsageProviderKind, number>();
+  const providerTokRatio = new Map<UsageProviderKind, number>();
+
   const providers: ProviderTotals[] = merged.providers.map((existing) => {
     const acc = providerAcc.get(existing.provider);
     if (acc === undefined) {
+      providerCostRatio.set(existing.provider, 0);
+      providerTokRatio.set(existing.provider, 0);
       return {
         ...existing,
         totalTokens: 0,
@@ -190,6 +195,9 @@ export function filterUsageSinceReset(
       };
     }
     const ratio = existing.totalTokens > 0 ? acc.totalTokens / existing.totalTokens : 0;
+    const costRatio = existing.costUsd > 0 ? acc.costUsd / existing.costUsd : ratio;
+    providerTokRatio.set(existing.provider, ratio);
+    providerCostRatio.set(existing.provider, costRatio);
     return {
       ...existing,
       totalTokens: acc.totalTokens,
@@ -202,15 +210,43 @@ export function filterUsageSinceReset(
     };
   });
 
+  const models: ModelTotals[] = merged.models
+    .map((model) => {
+      const tokRatio = providerTokRatio.get(model.provider) ?? 1;
+      const costRatio = providerCostRatio.get(model.provider) ?? tokRatio;
+      return {
+        ...model,
+        totalTokens: Math.round(model.totalTokens * tokRatio),
+        inputTokens: Math.round(model.inputTokens * tokRatio),
+        outputTokens: Math.round(model.outputTokens * tokRatio),
+        cacheReadTokens: Math.round(model.cacheReadTokens * tokRatio),
+        cacheWriteTokens: Math.round(model.cacheWriteTokens * tokRatio),
+        reasoningTokens: Math.round(model.reasoningTokens * tokRatio),
+        costUsd: model.costUsd * costRatio,
+      };
+    })
+    .filter((model) => model.totalTokens > 0 || model.costUsd > 0);
+
   const totalTokens = providers.reduce((sum, p) => sum + p.totalTokens, 0);
   const totalCostUsd = providers.reduce((sum, p) => sum + p.costUsd, 0);
+  const inputTokens = providers.reduce((sum, p) => sum + p.inputTokens, 0);
+  const outputTokens = providers.reduce((sum, p) => sum + p.outputTokens, 0);
+  const cacheReadTokens = providers.reduce((sum, p) => sum + p.cacheReadTokens, 0);
+  const cacheWriteTokens = providers.reduce((sum, p) => sum + p.cacheWriteTokens, 0);
+  const reasoningTokens = providers.reduce((sum, p) => sum + p.reasoningTokens, 0);
 
   return {
     ...merged,
     hourly,
     providers,
+    models,
     totalTokens,
     totalCostUsd,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    reasoningTokens,
   };
 }
 
