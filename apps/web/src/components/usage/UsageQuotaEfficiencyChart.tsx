@@ -7,8 +7,8 @@ import { useEffect, useState } from "react";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
 const STORAGE_KEY = "t3:usage:quota-rate-history:v1";
-const MAX_POINTS_PER_PROVIDER = 24 * 90; // 90 days of hourly samples
-const HOUR_MS = 60 * 60_000;
+const MAX_POINTS_PER_PROVIDER = 12 * 24 * 30; // 30 days of 5-minute samples
+const SAMPLE_BUCKET_MS = 5 * 60_000;
 
 export interface QuotaEfficiencyPoint {
   readonly hourMs: number;
@@ -51,10 +51,10 @@ export function UsageQuotaEfficiencyChart({
   const locale = useLocale();
   const [history, setHistory] = useState<readonly QuotaEfficiencyPoint[]>(readHistory);
 
-  // Record at most one sample per provider per hour whenever valid quotaRates are observed.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists hourly $/1% observations to localStorage
+  // Record at most one sample per provider per 5-minute bucket whenever valid quotaRates are observed.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists 5-minute $/1% observations to localStorage
   useEffect(() => {
-    const hourMs = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
+    const hourMs = Math.floor(Date.now() / SAMPLE_BUCKET_MS) * SAMPLE_BUCKET_MS;
     setHistory((prev) => {
       let changed = false;
       const next = [...prev];
@@ -146,7 +146,7 @@ export function UsageQuotaEfficiencyChart({
           {gt`API value per 1% of weekly limit ($/1%) over time`}
         </h3>
         <span className="text-xs text-muted-foreground">
-          {gt`Higher $/1% = more API value per 1% of quota (sampled hourly)`}
+          {gt`Higher $/1% = more API value per 1% of quota (sampled every 5m)`}
         </span>
       </div>
 
@@ -184,7 +184,7 @@ export function UsageQuotaEfficiencyChart({
         })}
       </div>
 
-      {allPoints.length >= 2 ? (
+      {allPoints.length >= 1 ? (
         <div className="flex flex-col gap-1">
           <svg
             viewBox={`0 0 ${width} ${height}`}
@@ -202,7 +202,33 @@ export function UsageQuotaEfficiencyChart({
               vectorEffect="non-scaling-stroke"
             />
             {series.map(({ provider, points }) => {
-              if (points.length < 2) return null;
+              if (points.length === 0) return null;
+              if (points.length === 1) {
+                const p = points[0];
+                if (p === undefined) return null;
+                const y = toY(p.costPerPct);
+                return (
+                  <g key={provider}>
+                    <line
+                      x1={0}
+                      x2={width}
+                      y1={y}
+                      y2={y}
+                      stroke={PROVIDER_PRESENTATION[provider].color}
+                      strokeOpacity={0.5}
+                      strokeWidth={1.5}
+                      strokeDasharray="4 4"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <circle
+                      cx={width / 2}
+                      cy={y}
+                      r={4}
+                      fill={PROVIDER_PRESENTATION[provider].color}
+                    />
+                  </g>
+                );
+              }
               const d = points
                 .map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.hourMs)},${toY(p.costPerPct)}`)
                 .join(" ");
@@ -227,11 +253,7 @@ export function UsageQuotaEfficiencyChart({
             </span>
           </div>
         </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {gt`Recording hourly $/1% snapshots — the trend line will appear once 2+ hours are logged.`}
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }
