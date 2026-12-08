@@ -450,6 +450,8 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   /** Persistent usage meter for the selected provider, shown beside the composer controls. */
   usageMeter?: ReactNode;
+  /** Compact orchestration & routing indicator docked at the top of the chatbox. */
+  orchestrationBar?: ReactNode;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
@@ -4013,6 +4015,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               composerProviderState.composerSurfaceClassName,
             )}
           >
+            {!showCollapsedMobilePromptRow ? props.orchestrationBar : null}
             {showCollapsedMobilePromptRow ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <button

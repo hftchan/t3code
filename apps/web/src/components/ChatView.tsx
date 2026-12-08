@@ -319,6 +319,7 @@ import {
   useThreadHistory,
   useQuietThreadShell,
   useThreadCheckpointSummaries,
+  useThreadRelationshipShells,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
@@ -384,6 +385,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ComposerOrchestrationBar } from "./chat/ComposerOrchestrationBar";
 import { ComposerUsageMeter } from "./chat/ComposerUsageMeter";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
@@ -1582,11 +1584,23 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const activeUsageModel =
+  const activeOrchestrationSelection =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
-    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+      activeProjectDefaultModelSelection,
+    ].find((selection) => selection?.instanceId === activeProviderInstanceId) ?? null;
+  const activeUsageModel = activeOrchestrationSelection?.model ?? null;
+  const orchestrationRelationshipShells = useThreadRelationshipShells(routeThreadRef);
+  const childWorktreeByThreadId = (() => {
+    const map = new Map<string, string>();
+    for (const shell of orchestrationRelationshipShells) {
+      if (shell.worktreePath) {
+        map.set(shell.id, shell.worktreePath);
+      }
+    }
+    return map;
+  })();
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -4112,6 +4126,22 @@ export default function ChatView(props: ChatViewProps) {
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
+                                }
+                                orchestrationBar={
+                                  activeProviderInstanceId === null || isProviderSubagent ? undefined : (
+                                    <ComposerOrchestrationBar
+                                      orchestratorInstanceId={activeProviderInstanceId}
+                                      orchestratorProvider={selectedProvider ?? null}
+                                      orchestratorModel={activeUsageModel}
+                                      orchestratorSelection={activeOrchestrationSelection}
+                                      subagents={serverProjection?.subagents ?? []}
+                                      childWorktreeByThreadId={childWorktreeByThreadId}
+                                      providers={providerStatuses}
+                                      sources={
+                                        serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                      }
+                                    />
+                                  )
                                 }
                                 usageMeter={
                                   activeProviderInstanceId === null ? undefined : (
