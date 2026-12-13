@@ -9,7 +9,11 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveOrchestrationStatus } from "./composerOrchestration.logic";
+import {
+  deriveOrchestrationStatus,
+  listSubagentOptions,
+  parseSubagentTarget,
+} from "./composerOrchestration.logic";
 
 const EMPTY_SOURCES: UsageLimitSourceSnapshots = [];
 
@@ -183,5 +187,51 @@ describe("deriveOrchestrationStatus", () => {
 
     expect(summary?.health).toBe("error");
     expect(summary?.badgeLabel).toBe("Quota / route issue");
+  });
+
+  it("shows Direct only when orchestratorEnabled is false", () => {
+    const summary = deriveOrchestrationStatus({
+      orchestratorInstanceId: ProviderInstanceId.make("antigravity"),
+      orchestratorProvider: AG_DRIVER,
+      orchestratorModel: "gemini-4-neon",
+      orchestratorSelection: null,
+      subagents: [],
+      childWorktreeByThreadId: new Map(),
+      providers: [makeProvider("antigravity", AG_DRIVER, 20)],
+      sources: EMPTY_SOURCES,
+      nowMs,
+      orchestratorEnabled: false,
+    });
+
+    expect(summary?.workersLabel).toBe("Direct only (Orch OFF)");
+    expect(summary?.checks.some((c) => c.label.includes("Orchestrator OFF"))).toBe(true);
+  });
+
+  it("shows chosen default sub-bot and parses/lists options", () => {
+    const summary = deriveOrchestrationStatus({
+      orchestratorInstanceId: ProviderInstanceId.make("antigravity"),
+      orchestratorProvider: AG_DRIVER,
+      orchestratorModel: "gemini-4-neon",
+      orchestratorSelection: null,
+      subagents: [],
+      childWorktreeByThreadId: new Map(),
+      providers: [
+        makeProvider("antigravity", AG_DRIVER, 20),
+        makeProvider("claude", CLAUDE_DRIVER, 20),
+      ],
+      sources: EMPTY_SOURCES,
+      nowMs,
+      orchestratorEnabled: true,
+      orchestratorSubagentTarget: "claude|claude-haiku-5-5",
+    });
+
+    expect(summary?.workersLabel).toBe("Sub-bot: Claude Haiku 5.5");
+    expect(parseSubagentTarget("claude|claude-haiku-5-5")).toEqual({
+      providerInstanceId: "claude",
+      model: "claude-haiku-5-5",
+      shortModel: "Claude Haiku 5.5",
+    });
+    expect(parseSubagentTarget("")).toBeNull();
+    expect(listSubagentOptions([])).toEqual([]);
   });
 });

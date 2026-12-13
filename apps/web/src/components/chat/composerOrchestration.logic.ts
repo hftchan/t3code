@@ -41,6 +41,55 @@ export interface DeriveOrchestrationStatusInput {
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly nowMs: number;
+  readonly orchestratorEnabled?: boolean;
+  readonly orchestratorSubagentTarget?: string;
+}
+
+export interface SubagentOption {
+  readonly value: string;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly providerLabel: string;
+  readonly model: string;
+  readonly label: string;
+}
+
+export function listSubagentOptions(providers: readonly ServerProvider[]): readonly SubagentOption[] {
+  const out: SubagentOption[] = [];
+  for (const provider of providers) {
+    if (!provider.enabled || provider.status !== "ready") continue;
+    const providerLabel = provider.displayName?.trim() || String(provider.instanceId);
+    for (const model of provider.models ?? []) {
+      const slug = model.slug?.trim();
+      if (!slug) continue;
+      const short = formatShortModelName(slug);
+      out.push({
+        value: `${provider.instanceId}|${slug}`,
+        providerInstanceId: provider.instanceId,
+        providerLabel,
+        model: slug,
+        label: short === slug ? (model.name?.trim() || slug) : short,
+      });
+    }
+  }
+  return out;
+}
+
+export function parseSubagentTarget(raw: string | undefined): {
+  readonly providerInstanceId: string;
+  readonly model: string;
+  readonly shortModel: string;
+} | null {
+  const trimmed = (raw ?? "").trim();
+  const sep = trimmed.indexOf("|");
+  if (sep <= 0 || sep >= trimmed.length - 1) return null;
+  const providerInstanceId = trimmed.slice(0, sep).trim();
+  const model = trimmed.slice(sep + 1).trim();
+  if (!providerInstanceId || !model) return null;
+  return {
+    providerInstanceId,
+    model,
+    shortModel: formatShortModelName(model),
+  };
 }
 
 function extractEffort(selection: ModelSelection | null | undefined): string | null {
@@ -184,8 +233,17 @@ export function deriveOrchestrationStatus(
     (s) => s.childThreadId !== null && input.childWorktreeByThreadId.has(s.childThreadId),
   );
 
+  const orchestratorEnabled = input.orchestratorEnabled !== false;
+  const preferredSub = parseSubagentTarget(input.orchestratorSubagentTarget);
+
   let workersLabel: string;
-  if (input.subagents.length > 0) {
+  if (!orchestratorEnabled) {
+    workersLabel = m(msg("Direct only (Orch OFF)"));
+    pushCheck(
+      "ok",
+      m(msg("Orchestrator OFF: delegate_task is blocked; agent runs directly without sub-bots")),
+    );
+  } else if (input.subagents.length > 0) {
     const modelCounts = new Map<string, number>();
     let hasHaikuWorker = false;
     let hasOpusWorker = false;
@@ -231,7 +289,15 @@ export function deriveOrchestrationStatus(
           ? m(msg`Workers: ${{ workers: workersLabel }} · worktree isolated (cross-pool routing active)`)
           : m(msg`Workers: ${{ workers: workersLabel }} (cross-pool routing active)`),
       );
-    } else if (readyClaudeProvider && !isClaudeDriver(input.orchestratorProvider)) {
+    } else if (preferredSub !== null) {
+    workersLabel = m(msg`Sub-bot: ${{ bot: preferredSub.shortModel }}`);
+    pushCheck(
+      "ok",
+      m(
+        msg`Orchestrator ON: default sub-bot set to ${{ bot: preferredSub.shortModel }} (${{ provider: preferredSub.providerInstanceId }})`,
+      ),
+    );
+  } else if (readyClaudeProvider && !isClaudeDriver(input.orchestratorProvider)) {
       pushCheck(
         "ok",
         hasWorktreeWorker
@@ -248,6 +314,14 @@ export function deriveOrchestrationStatus(
           : m(msg`Workers: ${{ workers: workersLabel }}`),
       );
     }
+  } else if (preferredSub !== null) {
+    workersLabel = m(msg`Sub-bot: ${{ bot: preferredSub.shortModel }}`);
+    pushCheck(
+      "ok",
+      m(
+        msg`Orchestrator ON: default sub-bot set to ${{ bot: preferredSub.shortModel }} (${{ provider: preferredSub.providerInstanceId }})`,
+      ),
+    );
   } else if (readyClaudeProvider && !isClaudeDriver(input.orchestratorProvider)) {
     workersLabel = m(msg("Direct (Claude standby)"));
     pushCheck(

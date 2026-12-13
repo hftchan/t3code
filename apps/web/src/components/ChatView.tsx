@@ -610,6 +610,9 @@ export default function ChatView(props: ChatViewProps) {
     label: "load earlier thread history",
     reportFailure: false,
   });
+  const updateOrchestratorServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -4140,6 +4143,26 @@ export default function ChatView(props: ChatViewProps) {
                                       sources={
                                         serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
                                       }
+                                      orchestratorEnabled={
+                                        serverConfig?.settings.orchestratorEnabled ?? true
+                                      }
+                                      orchestratorSubagentTarget={
+                                        serverConfig?.settings.orchestratorSubagentTarget ?? ""
+                                      }
+                                      onToggleOrchestrator={(enabled) => {
+                                        void updateOrchestratorServerSettings({
+                                          environmentId,
+                                          input: { patch: { orchestratorEnabled: enabled } },
+                                        });
+                                      }}
+                                      onSelectSubagentTarget={(target) => {
+                                        void updateOrchestratorServerSettings({
+                                          environmentId,
+                                          input: {
+                                            patch: { orchestratorSubagentTarget: target },
+                                          },
+                                        });
+                                      }}
                                     />
                                   )
                                 }
