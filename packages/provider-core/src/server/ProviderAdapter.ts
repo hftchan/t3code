@@ -1,5 +1,4 @@
 import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
-import type { OrchestratorTurnPolicy } from "./runtimeInstructions.ts";
 import {
   type AgentFeedbackMode,
   ChatAttachment,
@@ -614,7 +613,6 @@ export interface ProviderAdapterEnsureThreadInput {
 
 export interface ProviderAdapterTurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
-  readonly orchestratorPolicy?: OrchestratorTurnPolicy;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;

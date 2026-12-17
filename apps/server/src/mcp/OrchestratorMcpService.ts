@@ -3,7 +3,6 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   CommandId,
   ProviderDriverKind,
-  ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -3290,7 +3289,7 @@ const make = Effect.gen(function* () {
           };
         }),
         features: {
-          appOwnedSubagents: settings.orchestratorEnabled,
+          appOwnedSubagents: true,
           asyncPolling: true,
           cancellation: true,
           batchThreadCreation: true,
@@ -3351,38 +3350,9 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-      const delegationSettings = yield* serverSettings.getSettings.pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
-      if (!isRetryOfAcceptedDelegation && delegationSettings?.orchestratorEnabled === false) {
-        return yield* failure(
-          "invalid_request",
-          "Orchestrator mode is turned OFF in the T3 chat bar. Do this work directly yourself without calling delegate_task or spawning subagents.",
-        );
-      }
-      let effectiveTarget = input.target;
-      const preferredRaw = delegationSettings?.orchestratorSubagentTarget?.trim() ?? "";
-      if (
-        !isRetryOfAcceptedDelegation &&
-        preferredRaw.includes("|") &&
-        input.target?.providerInstanceId === undefined &&
-        input.target?.model === undefined &&
-        input.target?.driverKind === undefined
-      ) {
-        const sep = preferredRaw.indexOf("|");
-        const prefInstance = preferredRaw.slice(0, sep).trim();
-        const prefModel = preferredRaw.slice(sep + 1).trim();
-        if (prefInstance && prefModel) {
-          effectiveTarget = {
-            ...input.target,
-            providerInstanceId: ProviderInstanceId.make(prefInstance),
-            model: prefModel,
-          };
-        }
-      }
       const target = yield* resolveTargetRechecking({
         parent,
-        target: effectiveTarget,
+        target: input.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
