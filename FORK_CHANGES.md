@@ -60,6 +60,25 @@ This document tracks all custom changes on top of upstream `pingdotgg/t3code` (`
   - `apps/server/src/usage/geminiWebUsage.ts` & `geminiWebUsage.test.ts`
   - `apps/server/src/claudeModelOptions.ts`, `ClaudeAdapterV2.ts`, `packages/provider-acp-registry/src/server/*`
 
+### 7. Live Orchestrator Policy, Cost/Perf Break-Even & Anti-Sabotage Enforcement
+- **Files:**
+  - `packages/provider-core/src/server/runtimeInstructions.ts` & `runtimeInstructions.test.ts`
+  - `packages/provider-core/src/server/orchestrationInstructions.ts` & `orchestrationInstructions.test.ts`
+  - `packages/provider-core/src/server/ProviderAdapter.ts`
+  - `packages/provider-acp/src/server/adapter.ts`
+  - `apps/server/src/orchestration-v2/ProviderSessionManager.ts`
+  - `apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.ts`
+  - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`
+  - `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`
+  - `apps/server/src/provider/CodexDeveloperInstructions.ts`
+  - `apps/server/src/mcp/toolkits/orchestrator/tools.ts` & `apps/server/src/provider/agentContextBudget.json`
+- **What it does:**
+  - Reads `orchestratorEnabled` and `orchestratorSubagentTarget` live per turn in `ProviderSessionManager` and injects `<t3_orchestrator_mode>` across ACP (Antigravity/Neon), Claude, and Codex without restarting sessions when toggling `Orch ON/OFF` or changing the sub-bot.
+  - Removes the contradictory `"Ordinary coding tasks need no T3 tools."` / mandatory `orchestrator_capabilities` friction when `Orch ON` is active with a cheaper cross-tier sub-bot.
+  - Enforces the **Parent = Brain, Sub-bot = Mechanical Hands** split: parent keeps 100% of ideas, architecture, ML/LLM design, and verification, while aggressively delegating mechanical writes (>=40 lines), multi-file edits, heavy shell loops, sandbox-blocked external commands, and parallel slices via `delegate_task` (`mode: "async"`, omit `target`).
+  - Applies a **cost/performance break-even guard**: same-tier parents (e.g. Haiku → Haiku) stay direct for single sequential work and only delegate for parallel fan-out or `worktree` isolation; delegated children automatically receive a **Faithful Executor** directive instead of recursive delegation instructions.
+  - Adds a ~35-token per-turn `<t3_orch_reminder>` on cross-tier ACP threads so long sessions never lose delegation compliance to context decay, plus a system-prompt anchor in `AntigravityAdapterV2`.
+
 ---
 
 ## Verification Commands

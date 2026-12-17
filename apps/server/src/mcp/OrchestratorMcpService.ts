@@ -1,6 +1,7 @@
 import {
   CommandId,
   ProviderDriverKind,
+  ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,

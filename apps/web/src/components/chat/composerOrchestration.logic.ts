@@ -5,6 +5,7 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import { remainingPercent } from "@t3tools/shared/usageLimits";
@@ -14,9 +15,11 @@ import { m } from "../../i18n/messages";
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 export type OrchestrationHealth = "ok" | "warn" | "error";
+/** "info" is cost advice: shown in the checklist but never changes the badge. */
+export type OrchestrationCheckStatus = OrchestrationHealth | "info";
 
 export interface OrchestrationCheckItem {
-  readonly status: OrchestrationHealth;
+  readonly status: OrchestrationCheckStatus;
   readonly label: string;
 }
 
@@ -53,7 +56,9 @@ export interface SubagentOption {
   readonly label: string;
 }
 
-export function listSubagentOptions(providers: readonly ServerProvider[]): readonly SubagentOption[] {
+export function listSubagentOptions(
+  providers: readonly ServerProvider[],
+): readonly SubagentOption[] {
   const out: SubagentOption[] = [];
   for (const provider of providers) {
     if (!provider.enabled || provider.status !== "ready") continue;
@@ -67,7 +72,7 @@ export function listSubagentOptions(providers: readonly ServerProvider[]): reado
         providerInstanceId: provider.instanceId,
         providerLabel,
         model: slug,
-        label: short === slug ? (model.name?.trim() || slug) : short,
+        label: short === slug ? model.name?.trim() || slug : short,
       });
     }
   }
@@ -146,7 +151,7 @@ function formatShortModelName(model: string | null | undefined): string {
   return raw;
 }
 
-function worstHealth(a: OrchestrationHealth, b: OrchestrationHealth): OrchestrationHealth {
+function worstHealth(a: OrchestrationHealth, b: OrchestrationCheckStatus): OrchestrationHealth {
   if (a === "error" || b === "error") return "error";
   if (a === "warn" || b === "warn") return "warn";
   return "ok";
@@ -156,7 +161,37 @@ function isClaudeDriver(driver: ProviderDriverKind | null | undefined): boolean 
   return driver === "claudeAgent";
 }
 
-function weeklyRemainingForInstance(
+/**
+ * Antigravity meters Gemini and "Claude and GPT models" as separate groups and tags neither
+ * window with modelIds, so match the group by its id/label instead of taking the first window.
+ */
+function antigravityGroupMatches(window: ServerProviderUsageWindow, model: string | null): boolean {
+  if (!model) return true;
+  const isGeminiWindow = /gemini/i.test(`${window.id} ${window.label}`);
+  const isGeminiModel = /gemini/i.test(model);
+  return isGeminiWindow === isGeminiModel;
+}
+
+function windowAppliesToModel(
+  window: ServerProviderUsageWindow,
+  driver: ProviderDriverKind | null | undefined,
+  model: string | null,
+): boolean {
+  if (window.modelIds !== undefined) {
+    return model !== null && window.modelIds.includes(model);
+  }
+  if (driver === "antigravity") return antigravityGroupMatches(window, model);
+  return true;
+}
+
+/** A window whose reset time has passed has refilled; its stored usedPercent is stale. */
+function windowHasReset(window: ServerProviderUsageWindow, nowMs: number): boolean {
+  if (!window.resetsAt) return false;
+  const at = Date.parse(window.resetsAt);
+  return Number.isFinite(at) && at <= nowMs;
+}
+
+export function weeklyRemainingForInstance(
   instanceId: ProviderInstanceId,
   model: string | null,
   providers: readonly ServerProvider[],
@@ -166,11 +201,18 @@ function weeklyRemainingForInstance(
   const resolved = resolveThreadDetailsLimits(instanceId, model, providers, sources, nowMs);
   if (resolved === null) return null;
   if (resolved.kind === "instance") {
-    const weekly = resolved.limits.windows.find((w) => w.kind === "weekly");
-    return weekly ? remainingPercent(weekly) : null;
+    if (resolved.limits.unavailable) return null;
+    const driver = providers.find((p) => p.instanceId === instanceId)?.driver;
+    const weekly = resolved.limits.windows.filter(
+      (w) => w.kind === "weekly" && windowAppliesToModel(w, driver, model),
+    );
+    if (weekly.length === 0) return null;
+    // The tightest pool that applies decides whether this model can still run.
+    return Math.min(...weekly.map((w) => (windowHasReset(w, nowMs) ? 100 : remainingPercent(w))));
   }
-  const weekly = resolved.windows.find((w) => w.kind === "weekly");
-  return weekly ? weekly.remainingPercent : null;
+  const weekly = resolved.windows.filter((w) => w.kind === "weekly");
+  if (weekly.length === 0) return null;
+  return Math.min(...weekly.map((w) => w.remainingPercent));
 }
 
 export function deriveOrchestrationStatus(
@@ -184,7 +226,7 @@ export function deriveOrchestrationStatus(
   const orchestratorLabel = effortShort ? `${shortOrch} · ${effortShort}` : shortOrch;
 
   const checks: OrchestrationCheckItem[] = [];
-  const pushCheck = (status: OrchestrationHealth, label: string) => {
+  const pushCheck = (status: OrchestrationCheckStatus, label: string) => {
     checks.push({ status, label });
   };
 
@@ -196,12 +238,14 @@ export function deriveOrchestrationStatus(
   if (activeProviderEntry && activeProviderEntry.status !== "ready") {
     pushCheck(
       "error",
-      m(msg`Orchestrator provider (${{ name: activeProviderEntry.displayName ?? "" }}) is not ready`),
+      m(
+        msg`Orchestrator provider (${{ name: activeProviderEntry.displayName ?? "" }}) is not ready`,
+      ),
     );
   } else if (orchModelLower.includes("gemini-4-neon")) {
     if (effort === "high" || effort === "xhigh" || effort === "max") {
       pushCheck(
-        "warn",
+        "info",
         m(
           msg`Orchestrator: ${{ label: orchestratorLabel }} (high burn, prefer Med default or Low for routine)`,
         ),
@@ -213,10 +257,13 @@ export function deriveOrchestrationStatus(
       );
     }
   } else if (orchModelLower.includes("opus")) {
-    pushCheck("warn", m(msg`Orchestrator: ${{ label: orchestratorLabel }} (cap Opus to 1–2 turns)`));
+    pushCheck(
+      "info",
+      m(msg`Orchestrator: ${{ label: orchestratorLabel }} (cap Opus to 1–2 turns)`),
+    );
   } else if (orchModelLower.includes("haiku")) {
     pushCheck(
-      "warn",
+      "info",
       m(msg`Orchestrator: ${{ label: orchestratorLabel }} (loops many turns, prefer Neon/Sonnet)`),
     );
   } else {
@@ -279,32 +326,36 @@ export function deriveOrchestrationStatus(
         : `${primaryModel}${countSuffix}`;
 
     if (hasHaikuWorker) {
-      pushCheck("warn", m(msg("Worker on Claude Haiku: prefer Claude Sonnet 5.5 for coding")));
+      pushCheck("info", m(msg("Worker on Claude Haiku: prefer Claude Sonnet 5.5 for coding")));
     } else if (hasOpusWorker) {
-      pushCheck("warn", m(msg("Worker on Claude Opus: cap to 1-2 turn escalations")));
+      pushCheck("info", m(msg("Worker on Claude Opus: cap to 1-2 turn escalations")));
     } else if (crossPoolCount > 0) {
       pushCheck(
         "ok",
         hasWorktreeWorker
-          ? m(msg`Workers: ${{ workers: workersLabel }} · worktree isolated (cross-pool routing active)`)
+          ? m(
+              msg`Workers: ${{ workers: workersLabel }} · worktree isolated (cross-pool routing active)`,
+            )
           : m(msg`Workers: ${{ workers: workersLabel }} (cross-pool routing active)`),
       );
     } else if (preferredSub !== null) {
-    workersLabel = m(msg`Sub-bot: ${{ bot: preferredSub.shortModel }}`);
-    pushCheck(
-      "ok",
-      m(
-        msg`Orchestrator ON: default sub-bot set to ${{ bot: preferredSub.shortModel }} (${{ provider: preferredSub.providerInstanceId }})`,
-      ),
-    );
-  } else if (readyClaudeProvider && !isClaudeDriver(input.orchestratorProvider)) {
+      workersLabel = m(msg`Sub-bot: ${{ bot: preferredSub.shortModel }}`);
+      pushCheck(
+        "ok",
+        m(
+          msg`Orchestrator ON: default sub-bot set to ${{ bot: preferredSub.shortModel }} (${{ provider: preferredSub.providerInstanceId }})`,
+        ),
+      );
+    } else if (readyClaudeProvider && !isClaudeDriver(input.orchestratorProvider)) {
       pushCheck(
         "ok",
         hasWorktreeWorker
           ? m(
               msg`Workers: ${{ workers: workersLabel }} · worktree isolated (same pool; Claude Sonnet 5.5 also on standby)`,
             )
-          : m(msg`Workers: ${{ workers: workersLabel }} (same pool; Claude Sonnet 5.5 also on standby)`),
+          : m(
+              msg`Workers: ${{ workers: workersLabel }} (same pool; Claude Sonnet 5.5 also on standby)`,
+            ),
       );
     } else {
       pushCheck(
@@ -354,8 +405,11 @@ export function deriveOrchestrationStatus(
         input.nowMs,
       )
     : null;
+  // A Claude orchestrator already reports the Claude pool; a second Claude instance is the same login.
   const claudeWeekly =
-    readyClaudeProvider && readyClaudeProvider.instanceId !== input.orchestratorInstanceId
+    readyClaudeProvider &&
+    readyClaudeProvider.instanceId !== input.orchestratorInstanceId &&
+    !isClaudeDriver(input.orchestratorProvider)
       ? weeklyRemainingForInstance(
           readyClaudeProvider.instanceId,
           null,
@@ -367,7 +421,8 @@ export function deriveOrchestrationStatus(
 
   if (orchWeekly !== null || claudeWeekly !== null) {
     const parts: string[] = [];
-    if (orchWeekly !== null) parts.push(m(msg`${{ name: shortOrch }} ${{ left: orchWeekly }}% left`));
+    if (orchWeekly !== null)
+      parts.push(m(msg`${{ name: shortOrch }} ${{ left: orchWeekly }}% left`));
     if (claudeWeekly !== null) parts.push(m(msg`Claude ${{ left: claudeWeekly }}% left`));
     const joined = parts.join(" · ");
     const minLeft = Math.min(orchWeekly ?? 100, claudeWeekly ?? 100);

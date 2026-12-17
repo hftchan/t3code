@@ -14,6 +14,7 @@ import {
   BotIcon,
   CheckCircle2Icon,
   GitBranchIcon,
+  InfoIcon,
   PowerIcon,
   XCircleIcon,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   deriveOrchestrationStatus,
   listSubagentOptions,
+  type OrchestrationCheckStatus,
   type OrchestrationHealth,
   type SubagentOption,
 } from "./composerOrchestration.logic";
@@ -51,7 +53,10 @@ function badgeTextClass(health: OrchestrationHealth): string {
   }
 }
 
-function CheckIcon({ status }: { readonly status: OrchestrationHealth }) {
+function CheckIcon({ status }: { readonly status: OrchestrationCheckStatus }) {
+  if (status === "info") {
+    return <InfoIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground" />;
+  }
   if (status === "error") {
     return <XCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive" />;
   }
@@ -198,10 +203,7 @@ export const ComposerOrchestrationBar = memo(function ComposerOrchestrationBar(p
       </Tooltip>
 
       {props.onToggleOrchestrator || props.onSelectSubagentTarget ? (
-        <div
-          className="flex shrink-0 items-center gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           {props.onToggleOrchestrator ? (
             <button
               type="button"

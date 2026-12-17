@@ -240,6 +240,7 @@ export function formatResetsIn(
 export interface ComposerUsageWindow {
   readonly label: string;
   readonly remaining: number;
+  readonly resetsAt?: string | undefined;
 }
 
 export interface ComposerUsageSummary {
@@ -253,6 +254,21 @@ export interface ComposerUsageRoom {
   readonly kind: ServerProviderUsageWindow["kind"];
   readonly label: string;
   readonly remaining: number;
+  readonly resetsAt?: string | undefined;
+}
+
+/** Compact time until a window resets ("3h 12m", "45m", "4d 6h"); null when unknown or past. */
+export function formatTimeUntilReset(resetsAt: string | undefined, now: number): string | null {
+  if (resetsAt === undefined) return null;
+  const ms = Date.parse(resetsAt) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const minutes = Math.ceil(ms / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
 }
 
 function filterRoomsForModel(
@@ -289,7 +305,7 @@ export function composerUsageSummary(
       if (room.kind !== kind) continue;
       if (best === undefined || room.remaining < best.remaining) best = room;
     }
-    return best === undefined ? null : { label: best.label, remaining: best.remaining };
+    return best === undefined ? null : { label: best.label, remaining: best.remaining, resetsAt: best.resetsAt };
   };
   return { notice, session: tightest("session"), weekly: tightest("weekly") };
 }

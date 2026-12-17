@@ -6,6 +6,7 @@ import type {
 import { remainingPercent } from "@t3tools/shared/usageLimits";
 import {
   composerUsageSummary,
+  formatTimeUntilReset,
   limitsNotice,
   type ComposerUsageWindow,
 } from "@t3tools/shared/usageLimitsCopy";
@@ -70,6 +71,7 @@ export const ComposerUsageMeter = memo(function ComposerUsageMeter({
             kind: window.kind,
             label: window.label,
             remaining: remainingPercent(window),
+            resetsAt: window.resetsAt,
           })),
           limitsNotice(resolved.limits),
           model,
@@ -80,6 +82,11 @@ export const ComposerUsageMeter = memo(function ComposerUsageMeter({
             kind: window.kind,
             label: window.label,
             remaining: window.remainingPercent,
+            // Pooled accounts: the earliest reset is when room next comes back.
+            resetsAt:
+              window.resets.length > 0
+                ? new Date(Math.min(...window.resets.map((reset) => reset.at))).toISOString()
+                : undefined,
           })),
           null,
           model,
@@ -97,8 +104,14 @@ export const ComposerUsageMeter = memo(function ComposerUsageMeter({
           />
         }
       >
-        {summary.session ? <UsageChip label={gt`5h`} window={summary.session} /> : null}
-        {summary.weekly ? <UsageChip label={gt`Week`} window={summary.weekly} /> : null}
+        {summary.session ? <UsageChip
+            label={formatTimeUntilReset(summary.session.resetsAt, now) ?? gt`5h`}
+            window={summary.session}
+          /> : null}
+        {summary.weekly ? <UsageChip
+            label={formatTimeUntilReset(summary.weekly.resetsAt, now) ?? gt`Week`}
+            window={summary.weekly}
+          /> : null}
         {hasWindows ? null : <span className="truncate">{summary.notice}</span>}
       </TooltipTrigger>
       <TooltipPopup side="top">

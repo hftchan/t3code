@@ -2,7 +2,6 @@ import type { ServerProvider } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Schedule from "effect/Schedule";
 
 /** One session or weekly limit window, as the provider reported it at one sample. */
 export interface LimitHistoryRecord {
@@ -73,9 +72,12 @@ export const sampleLimitHistory = Effect.fn("usage.limitHistory.sample")(functio
   );
 });
 
-/** Samples now, then every LIMIT_HISTORY_INTERVAL, for as long as the server runs. */
+/** Samples every LIMIT_HISTORY_INTERVAL, starting one interval after boot (no boot sample). */
 export const runLimitHistory = (input: {
   readonly file: string;
   readonly refresh: Effect.Effect<void>;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
-}) => sampleLimitHistory(input).pipe(Effect.repeat(Schedule.spaced(LIMIT_HISTORY_INTERVAL)));
+}) => Effect.sleep(LIMIT_HISTORY_INTERVAL).pipe(
+  Effect.andThen(sampleLimitHistory(input)),
+  Effect.forever,
+);

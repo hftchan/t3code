@@ -238,8 +238,14 @@ import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapsh
 import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  isSameModelTierAsTarget,
+  parseOrchestratorSubagentTarget,
+  type OrchestratorTurnPolicy,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -2630,6 +2636,7 @@ export function makeClaudeQueryOptions(input: {
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
+  readonly orchestratorPolicy?: OrchestratorTurnPolicy;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
@@ -2736,6 +2743,16 @@ export function makeClaudeQueryOptions(input: {
         } as ClaudeSdkSettings);
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const claudeOrchestratorTarget =
+    input.orchestratorPolicy?.enabled === true && input.orchestratorPolicy.isDelegatedChild !== true
+      ? parseOrchestratorSubagentTarget(input.orchestratorPolicy.subagentTarget)
+      : undefined;
+  const claudeOrchestratorActive =
+    claudeOrchestratorTarget !== undefined &&
+    !isSameModelTierAsTarget(input.modelSelection.model, claudeOrchestratorTarget.model);
+  const claudeOrchestrationInstructions = claudeOrchestratorActive
+    ? `\n\n${t3CodeOrchestrationSections(true, true).join("\n\n")}\n`
+    : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -2793,10 +2810,17 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          ...(input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined ||
+          input.orchestratorPolicy === undefined
+            ? {}
+            : {
+                orchestratorPolicy: input.orchestratorPolicy,
+                orchestratorParentModel: input.modelSelection.model,
+              }),
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+            : claudeOrchestrationInstructions +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
@@ -14565,6 +14589,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
+            ...(turnInput.orchestratorPolicy === undefined
+              ? {}
+              : { orchestratorPolicy: turnInput.orchestratorPolicy }),
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,
