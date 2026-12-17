@@ -1,4 +1,10 @@
-import type { ModelSelection } from "@t3tools/contracts";
+import {
+  DEFAULT_CLAUDE_MODEL_LIMITS,
+  type ClaudeEffortCap,
+  type ClaudeModelLimit,
+  type ClaudeModelLimits,
+  type ModelSelection,
+} from "@t3tools/contracts";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
@@ -18,6 +24,31 @@ import {
 } from "./provider/ClaudeModelCatalog.ts";
 
 const CLAUDE_CODE_MODEL_ALIASES = new Set(["opus", "sonnet", "haiku", "fable"]);
+
+const CLAUDE_EFFORT_ORDER: ReadonlyArray<ClaudeEffortCap> = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+// Set from the server settings before each turn; one server runs one settings file.
+let activeClaudeModelLimits: ClaudeModelLimits = DEFAULT_CLAUDE_MODEL_LIMITS;
+
+export function setClaudeModelLimits(limits: ClaudeModelLimits): void {
+  activeClaudeModelLimits = limits;
+}
+
+function limitFor(model: string, apiModelId: string): ClaudeModelLimit | undefined {
+  return activeClaudeModelLimits[model] ?? activeClaudeModelLimits[apiModelId];
+}
+
+function clampEffort(effort: string | undefined, cap: ClaudeEffortCap): string {
+  const rank = (value: string) => CLAUDE_EFFORT_ORDER.indexOf(value as ClaudeEffortCap);
+  if (effort === undefined || rank(effort) < 0 || rank(effort) > rank(cap)) return cap;
+  return effort;
+}
 
 export interface CompiledClaudeModelSelection {
   readonly apiModelId: string;
@@ -40,25 +71,42 @@ export function compileClaudeModelSelection(
   });
   const supportsBoolean = (id: string) =>
     descriptors.some((descriptor) => descriptor.type === "boolean" && descriptor.id === id);
+  const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
+  const limit = limitFor(selection.model, apiModelId);
   const rawEffort = getModelSelectionStringOptionValue(selection, "effort");
   const resolvedEffort = resolveClaudeCatalogEffort(catalog, selection.model, rawEffort);
-  const effort = normalizeClaudeCatalogEffort(catalog, resolvedEffort, selection.model);
+  const normalizedEffort = normalizeClaudeCatalogEffort(catalog, resolvedEffort, selection.model);
+  // The cap applies to every path that compiles a selection (turns, text generation, resumes),
+  // so nothing runs above it whatever the thread or composer asked for.
+  const hasEffort = descriptors.some((descriptor) => descriptor.id === "effort");
+  const effort =
+    limit?.maxEffort && hasEffort
+      ? clampEffort(normalizedEffort, limit.maxEffort)
+      : normalizedEffort;
+  const fastModeRequested = getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false;
   const fastMode = supportsBoolean("fastMode")
-    ? (getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false)
+    ? limit && !limit.allowFastMode
+      ? false
+      : fastModeRequested
     : undefined;
   const inCatalog = resolveClaudeCatalogModel(catalog, selection.model) !== undefined;
   const thinking =
     !inCatalog || supportsBoolean("thinking")
       ? getModelSelectionBooleanOptionValue(selection, "thinking")
       : undefined;
-  const ultracode = descriptors.find((descriptor) => descriptor.id === "ultracode")?.currentValue;
+  const ultracodeValue = descriptors.find(
+    (descriptor) => descriptor.id === "ultracode",
+  )?.currentValue;
+  const ultracode =
+    limit && !limit.allowUltracode && ultracodeValue === true ? false : ultracodeValue;
   const settings = {
     ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
     ...(typeof fastMode === "boolean" ? { fastMode } : {}),
     ...(typeof ultracode === "boolean" ? { ultracode } : {}),
   };
-  const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
-  const promptEffort = resolvePromptInjectedEffort(capabilities, rawEffort) ?? undefined;
+  const promptEffort =
+    resolvePromptInjectedEffort(capabilities, effort !== normalizedEffort ? effort : rawEffort) ??
+    undefined;
   // An alias the catalog routes a built-in model to is Claude Code's own and is not pinned.
   const pinnedAlias =
     CLAUDE_CODE_MODEL_ALIASES.has(apiModelId) &&

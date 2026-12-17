@@ -234,3 +234,78 @@ export function formatResetsIn(
   if (style === "refill") return resolve(msg`↻ ${{ duration }}`);
   return resolve(msg`resets in ${{ duration }}`);
 }
+
+export interface ComposerUsageWindow {
+  readonly label: string;
+  readonly remaining: number;
+  readonly resetsAt?: string | undefined;
+}
+
+export interface ComposerUsageSummary {
+  readonly notice: string | null;
+  readonly session: ComposerUsageWindow | null;
+  readonly weekly: ComposerUsageWindow | null;
+}
+
+export interface ComposerUsageRoom {
+  readonly id?: string;
+  readonly kind: ServerProviderUsageWindow["kind"];
+  readonly label: string;
+  readonly remaining: number;
+  readonly resetsAt?: string | undefined;
+}
+
+/** Compact time until a window resets ("3h 12m", "45m", "4d 6h"); null when unknown or past. */
+export function formatTimeUntilReset(resetsAt: string | undefined, now: number): string | null {
+  if (resetsAt === undefined) return null;
+  const ms = Date.parse(resetsAt) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const minutes = Math.ceil(ms / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
+function filterRoomsForModel(
+  rooms: readonly ComposerUsageRoom[],
+  model: string | null | undefined,
+): readonly ComposerUsageRoom[] {
+  const m = model?.trim();
+  if (!m) return rooms;
+  let matched: readonly ComposerUsageRoom[] = [];
+  if (/(?:gemini|orchestrator)/i.test(m)) {
+    matched = rooms.filter(
+      (room) =>
+        (room.id !== undefined && /^gemini-/i.test(room.id)) || /^gemini\b/i.test(room.label),
+    );
+  } else if (/(?:claude|gpt|opus|sonnet|haiku|\bo[134]\b)/i.test(m)) {
+    matched = rooms.filter(
+      (room) =>
+        (room.id !== undefined && /^3p-/i.test(room.id)) || /\b(?:claude|gpt)\b/i.test(room.label),
+    );
+  }
+  return matched.length > 0 ? matched : rooms;
+}
+
+/** The tightest session and weekly room for the active model group, so the composer shows whichever runs out first. */
+export function composerUsageSummary(
+  rooms: readonly ComposerUsageRoom[],
+  notice: string | null,
+  model?: string | null,
+): ComposerUsageSummary {
+  const scoped = filterRoomsForModel(rooms, model);
+  const tightest = (kind: "session" | "weekly"): ComposerUsageWindow | null => {
+    let best: ComposerUsageRoom | undefined;
+    for (const room of scoped) {
+      if (room.kind !== kind) continue;
+      if (best === undefined || room.remaining < best.remaining) best = room;
+    }
+    return best === undefined
+      ? null
+      : { label: best.label, remaining: best.remaining, resetsAt: best.resetsAt };
+  };
+  return { notice, session: tightest("session"), weekly: tightest("weekly") };
+}

@@ -150,7 +150,12 @@ import {
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildOrchestratorTurnReminder,
+  buildRuntimeInstructions,
+  isSameModelTierAsTarget,
+  parseOrchestratorSubagentTarget,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -12148,12 +12153,22 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
           const toolExposure = mcpToolExposureMode(flavor.deferMcpTools);
+          const orchestratorPolicy =
+            mcpSession !== undefined ? turnInput.orchestratorPolicy : undefined;
+          const parsedSubagentTarget =
+            orchestratorPolicy?.enabled === true && orchestratorPolicy.isDelegatedChild !== true
+              ? parseOrchestratorSubagentTarget(orchestratorPolicy.subagentTarget)
+              : undefined;
+          const orchestratorActive =
+            parsedSubagentTarget !== undefined &&
+            !isSameModelTierAsTarget(turnInput.modelSelection.model, parsedSubagentTarget.model);
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             hasBrowserTools: mcpSession?.capabilities?.has("preview") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
+            ...(orchestratorActive ? { orchestratorActive: true } : {}),
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
@@ -12203,12 +12218,20 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
+            ...(orchestratorPolicy === undefined ? {} : { orchestratorPolicy }),
           });
           // The agent keeps its own history, so resend only after compaction or when the text changes.
           const sendRuntimeInstructions =
             !isNativeSlashCommand &&
             (compactionMarker !== undefined ||
               (yield* Ref.get(promptRuntimeInstructions)).get(sessionId) !== runtimeInstructions);
+          const orchestratorTurnReminder =
+            !isNativeSlashCommand && !sendRuntimeInstructions && instructionState.hasT3Mcp
+              ? buildOrchestratorTurnReminder({
+                  orchestratorPolicy,
+                  model: turnInput.modelSelection.model,
+                })
+              : "";
           const promptText = flavor.buildAttachmentPrompt ? trimMessageText(text) : text;
           const prompt: Array<EffectAcpSchema.ContentBlock> =
             promptText.length > 0 ? [{ type: "text", text: promptText }] : [];
@@ -12229,6 +12252,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           }
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
+          } else if (orchestratorTurnReminder !== "") {
+            prompt.push({ type: "text", text: orchestratorTurnReminder });
           }
           return {
             prompt,

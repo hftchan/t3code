@@ -124,5 +124,20 @@ describe("T3 device instructions", () => {
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+
+    const orchState = { ...state, orchestratorActive: true };
+    const withOrch = t3AcpPromptWithInstructions({ prompt: "Build it.", state: orchState });
+    assert.include(withOrch, "Orchestrator mode is ON:");
+    assert.notInclude(withOrch, "Ordinary coding tasks need no T3 tools.");
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Next.", state: orchState, previousState: orchState }),
+      "Next.",
+    );
+    const turnedOff = t3AcpPromptWithInstructions({
+      prompt: "Direct.",
+      state,
+      previousState: orchState,
+    });
+    assert.include(turnedOff, "Ordinary coding tasks need no T3 tools.");
   });
 });

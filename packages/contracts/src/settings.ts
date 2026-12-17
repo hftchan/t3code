@@ -1474,6 +1474,23 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+/** Highest reasoning effort a Claude model may run at. */
+export const ClaudeEffortCap = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
+export type ClaudeEffortCap = typeof ClaudeEffortCap.Type;
+
+/** Per-model Claude limits, keyed by model slug. Fast mode and ultracode are off unless allowed. */
+export const ClaudeModelLimit = Schema.Struct({
+  maxEffort: Schema.NullOr(ClaudeEffortCap),
+  allowFastMode: Schema.Boolean,
+  allowUltracode: Schema.Boolean,
+});
+export type ClaudeModelLimit = typeof ClaudeModelLimit.Type;
+export const ClaudeModelLimits = Schema.Record(Schema.String, ClaudeModelLimit);
+export type ClaudeModelLimits = typeof ClaudeModelLimits.Type;
+export const DEFAULT_CLAUDE_MODEL_LIMITS: ClaudeModelLimits = {
+  "claude-opus-5-5": { maxEffort: "medium", allowFastMode: false, allowUltracode: false },
+};
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1500,6 +1517,10 @@ export const ServerSettings = Schema.Struct({
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   autoUpdateProviders: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Caps Claude models (effort, fast mode, ultracode). Opus 5.5 defaults to medium effort. */
+  claudeModelLimits: ClaudeModelLimits.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CLAUDE_MODEL_LIMITS)),
+  ),
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -1608,6 +1629,12 @@ export const ServerSettings = Schema.Struct({
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Allow chat agents to delegate subtasks to sub-bots via delegate_task. Toggled directly from the chatbox bar. */
+  orchestratorEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Preferred sub-bot target ("providerInstanceId|model"), or "" for Auto. */
+  orchestratorSubagentTarget: Schema.String.check(Schema.isMaxLength(200)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
@@ -2319,6 +2346,7 @@ export const ServerSettingsPatch = Schema.Struct({
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
+  claudeModelLimits: Schema.optionalKey(ClaudeModelLimits),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
@@ -2386,6 +2414,8 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
+  orchestratorEnabled: Schema.optionalKey(Schema.Boolean),
+  orchestratorSubagentTarget: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),

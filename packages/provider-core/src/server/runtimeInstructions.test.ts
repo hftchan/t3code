@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  buildOrchestratorTurnReminder,
   buildRuntimeInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
@@ -85,5 +86,104 @@ describe("buildRuntimeInstructions", () => {
     assert.isAbove(shown, 0);
     assert.include(block, `\n- Not listed: ${128 - shown} more\n</workspace_folders>`);
     assert.isBelow(new TextEncoder().encode(block).length, 4000);
+  });
+
+  it("injects aggressive cross-tier orchestrator policy, same-tier parallel guard, off mode, and child executor framing", () => {
+    const crossTier = buildRuntimeInstructions({
+      harness: "Antigravity",
+      model: "gemini-4-neon",
+      pullRequestLinking: false,
+      orchestratorPolicy: {
+        enabled: true,
+        subagentTarget: "claude|claude-haiku-5-5",
+        isDelegatedChild: false,
+      },
+    });
+    assert.include(crossTier, "<t3_orchestrator_mode>");
+    assert.include(crossTier, "Configured sub-bot: claude|claude-haiku-5-5");
+    assert.include(crossTier, "YOU own 100% of ideas, architecture, research methodology");
+    assert.include(crossTier, "DELEGATE AGGRESSIVELY by default");
+    assert.include(
+      buildOrchestratorTurnReminder({
+        model: "gemini-4-neon",
+        orchestratorPolicy: {
+          enabled: true,
+          subagentTarget: "claude|claude-haiku-5-5",
+          isDelegatedChild: false,
+        },
+      }),
+      "<t3_orch_reminder>",
+    );
+
+    const sameTier = buildRuntimeInstructions({
+      harness: "Claude Code",
+      orchestratorParentModel: "claude-haiku-5-5",
+      pullRequestLinking: false,
+      orchestratorPolicy: {
+        enabled: true,
+        subagentTarget: "claude|claude-haiku-5-5",
+        isDelegatedChild: false,
+      },
+    });
+    assert.include(sameTier, "same model tier as you");
+    assert.notInclude(sameTier, "DELEGATE AGGRESSIVELY");
+    assert.equal(
+      buildOrchestratorTurnReminder({
+        model: "claude-haiku-5-5",
+        orchestratorPolicy: {
+          enabled: true,
+          subagentTarget: "claude|claude-haiku-5-5",
+          isDelegatedChild: false,
+        },
+      }),
+      "",
+    );
+
+    const off = buildRuntimeInstructions({
+      harness: "Antigravity",
+      model: "gemini-4-neon",
+      pullRequestLinking: false,
+      orchestratorPolicy: {
+        enabled: false,
+        subagentTarget: "claude|claude-haiku-5-5",
+        isDelegatedChild: false,
+      },
+    });
+    assert.include(off, "Orchestrator mode is OFF");
+    assert.equal(
+      buildOrchestratorTurnReminder({
+        model: "gemini-4-neon",
+        orchestratorPolicy: {
+          enabled: false,
+          subagentTarget: "claude|claude-haiku-5-5",
+          isDelegatedChild: false,
+        },
+      }),
+      "",
+    );
+
+    const child = buildRuntimeInstructions({
+      harness: "Claude Code",
+      orchestratorParentModel: "claude-haiku-5-5",
+      pullRequestLinking: false,
+      orchestratorPolicy: {
+        enabled: true,
+        subagentTarget: "claude|claude-haiku-5-5",
+        isDelegatedChild: true,
+      },
+    });
+    assert.include(child, "delegated worker executing an orchestrator's blueprint");
+    assert.notInclude(child, "DELEGATE AGGRESSIVELY");
+    assert.equal(
+      buildOrchestratorTurnReminder({
+        model: "claude-haiku-5-5",
+        orchestratorPolicy: {
+          enabled: true,
+          subagentTarget: "claude|claude-haiku-5-5",
+          isDelegatedChild: true,
+        },
+      }),
+      "",
+    );
   });
 });

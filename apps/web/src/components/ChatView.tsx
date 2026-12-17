@@ -308,7 +308,11 @@ import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query"
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
-import { primaryServerKeybindingsAtom, providersIgnoringCheckedAtAtom } from "../state/server";
+import {
+  primaryServerKeybindingsAtom,
+  providersIgnoringCheckedAtAtom,
+  serverEnvironment,
+} from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
@@ -341,6 +345,7 @@ import {
   useQuietThreadShellSelector,
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
+  useThreadRelationshipShells,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
@@ -410,6 +415,8 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ComposerOrchestrationBar } from "./chat/ComposerOrchestrationBar";
+import { ComposerUsageMeter } from "./chat/ComposerUsageMeter";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -650,6 +657,9 @@ export default function ChatView(props: ChatViewProps) {
   });
   const loadEarlierThreadHistory = useAtomCommand(threadEnvironment.loadEarlierHistory, {
     label: "load earlier thread history",
+    reportFailure: false,
+  });
+  const updateOrchestratorServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
   const { environments } = useEnvironments();
@@ -1705,11 +1715,23 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const activeUsageModel =
+  const activeOrchestrationSelection =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
-    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+      activeProjectDefaultModelSelection,
+    ].find((selection) => selection?.instanceId === activeProviderInstanceId) ?? null;
+  const activeUsageModel = activeOrchestrationSelection?.model ?? null;
+  const orchestrationRelationshipShells = useThreadRelationshipShells(routeThreadRef);
+  const childWorktreeByThreadId = (() => {
+    const map = new Map<string, string>();
+    for (const shell of orchestrationRelationshipShells) {
+      if (shell.worktreePath) {
+        map.set(shell.id, shell.worktreePath);
+      }
+    }
+    return map;
+  })();
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -4480,6 +4502,55 @@ export default function ChatView(props: ChatViewProps) {
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined
+                                }
+                                orchestrationBar={
+                                  activeProviderInstanceId === null ||
+                                  isProviderSubagent ? undefined : (
+                                    <ComposerOrchestrationBar
+                                      orchestratorInstanceId={activeProviderInstanceId}
+                                      orchestratorProvider={selectedProvider ?? null}
+                                      orchestratorModel={activeUsageModel}
+                                      orchestratorSelection={activeOrchestrationSelection}
+                                      subagents={serverProjection?.subagents ?? []}
+                                      childWorktreeByThreadId={childWorktreeByThreadId}
+                                      providers={providerStatuses}
+                                      sources={
+                                        serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                      }
+                                      orchestratorEnabled={
+                                        serverConfig?.settings.orchestratorEnabled ?? true
+                                      }
+                                      orchestratorSubagentTarget={
+                                        serverConfig?.settings.orchestratorSubagentTarget ?? ""
+                                      }
+                                      onToggleOrchestrator={(enabled) => {
+                                        void updateOrchestratorServerSettings({
+                                          environmentId,
+                                          input: { patch: { orchestratorEnabled: enabled } },
+                                        });
+                                      }}
+                                      onSelectSubagentTarget={(target) => {
+                                        void updateOrchestratorServerSettings({
+                                          environmentId,
+                                          input: {
+                                            patch: { orchestratorSubagentTarget: target },
+                                          },
+                                        });
+                                      }}
+                                    />
+                                  )
+                                }
+                                usageMeter={
+                                  activeProviderInstanceId === null ? undefined : (
+                                    <ComposerUsageMeter
+                                      providerInstanceId={activeProviderInstanceId}
+                                      model={activeUsageModel}
+                                      providers={providerStatuses}
+                                      sources={
+                                        serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                      }
+                                    />
+                                  )
                                 }
                                 onUsageLimitsCommand={
                                   usageLimitsOffered && usageLimitsKey !== null

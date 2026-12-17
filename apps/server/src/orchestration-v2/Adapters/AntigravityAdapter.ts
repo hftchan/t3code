@@ -186,7 +186,7 @@ export function makeAntigravityAcpAdapterFlavor(
             ...input,
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+            sessionSystemPromptAppend: `${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n<t3_orchestrator_anchor>\nFollow any <t3_orchestrator_mode> or <t3_orch_reminder> directive strictly. When Orchestrator mode is ON for a top-level thread, keep 100% of ideas, architecture, research methodology, ML/LLM design, and verification yourself, and aggressively delegate self-contained mechanical execution via T3 delegate_task (omit target, mode: "async").\n</t3_orchestrator_anchor>`,
             eagerMcpServers: ["t3-code"],
           }),
         )

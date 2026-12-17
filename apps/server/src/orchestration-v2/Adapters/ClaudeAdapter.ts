@@ -219,6 +219,7 @@ import {
 } from "../../provider/Drivers/ClaudeSkills.ts";
 import {
   compileClaudeModelSelection,
+  setClaudeModelLimits,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
@@ -260,7 +261,12 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  isSameModelTierAsTarget,
+  parseOrchestratorSubagentTarget,
+  type OrchestratorTurnPolicy,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -2722,6 +2728,7 @@ export function makeClaudeQueryOptions(input: {
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
+  readonly orchestratorPolicy?: OrchestratorTurnPolicy;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
   readonly homeWidgetsAvailable?: boolean;
@@ -2840,6 +2847,17 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const claudeOrchestratorTarget =
+    input.orchestratorPolicy?.enabled === true && input.orchestratorPolicy.isDelegatedChild !== true
+      ? parseOrchestratorSubagentTarget(input.orchestratorPolicy.subagentTarget)
+      : undefined;
+  const claudeOrchestratorActive =
+    claudeOrchestratorTarget !== undefined &&
+    !isSameModelTierAsTarget(input.modelSelection.model, claudeOrchestratorTarget.model);
+  const claudeOrchestrationInstructions = t3CodeOrchestrationInstructions({
+    widgetRouting: input.homeWidgetsAvailable === true,
+    orchestratorActive: claudeOrchestratorActive,
+  });
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -2897,12 +2915,17 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          ...(input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined ||
+          input.orchestratorPolicy === undefined
+            ? {}
+            : {
+                orchestratorPolicy: input.orchestratorPolicy,
+                orchestratorParentModel: input.modelSelection.model,
+              }),
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
-            : t3CodeOrchestrationInstructions({
-                widgetRouting: input.homeWidgetsAvailable === true,
-              }) +
+            : claudeOrchestrationInstructions +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
@@ -15313,6 +15336,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             turnInput.runtimePolicy.cwd,
             launchArgSettings,
           );
+          if (Option.isSome(serverSettings)) {
+            // Read per turn so a changed cap applies to the next turn without a restart.
+            const limits = yield* serverSettings.value.getSettings.pipe(
+              Effect.map((settings) => settings.claudeModelLimits),
+              Effect.orElseSucceed(() => undefined),
+            );
+            if (limits !== undefined) setClaudeModelLimits(limits);
+          }
           let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
@@ -15456,6 +15487,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
+            ...(turnInput.orchestratorPolicy === undefined
+              ? {}
+              : { orchestratorPolicy: turnInput.orchestratorPolicy }),
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,

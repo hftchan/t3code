@@ -761,8 +761,17 @@ function PoolSection({
   readonly now: number;
   readonly links: readonly ExternalUsageLink[];
 }) {
-  const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const client = providerClients.get(pool.driver);
+  const sharedDisplayName =
+    pool.accounts.length > 0 &&
+    pool.accounts[0]?.displayName &&
+    pool.accounts.every((account) => account.displayName === pool.accounts[0]?.displayName)
+      ? pool.accounts[0].displayName
+      : null;
+  const color =
+    (!client ? normalizeProviderAccentColor(pool.accounts[0]?.accentColor) : null) ??
+    barColor(pool.driver);
+  const label = client?.label ?? sharedDisplayName ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
@@ -772,6 +781,7 @@ function PoolSection({
           <ProviderInstanceIcon
             driverKind={pool.driver}
             displayName={label}
+            accentColor={!client ? pool.accounts[0]?.accentColor : undefined}
             indicatorBackground="var(--background)"
             className="size-5"
             iconClassName="size-4 text-foreground/80"
