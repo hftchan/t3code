@@ -181,13 +181,14 @@ export function useUsage(
     | (NonNullable<UsageView["shown"]> & {
         readonly selection: typeof selectedEnvironmentIds;
         readonly hidden: typeof hiddenProviders;
+        readonly windowKey: string;
       })
     | null
   >(null);
   if (
     answeredCount > 0 &&
     (lastAnswered?.merged !== merged ||
-      lastAnswered.window !== input ||
+      lastAnswered.windowKey !== windowKey ||
       !sameSet(lastAnswered.selection, selectedEnvironmentIds) ||
       !sameSet(lastAnswered.hidden, hiddenProviders))
   ) {
@@ -197,6 +198,7 @@ export function useUsage(
       environments: selectedEnvironments,
       selection: selectedEnvironmentIds,
       hidden: hiddenProviders,
+      windowKey,
     });
   }
   const kept =
