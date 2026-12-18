@@ -178,13 +178,28 @@ export function quotaRateFromSamples(
   };
 }
 
-/** Total percent gained by a series, counting only rises so resets back to 0 do not subtract. */
+/**
+ * Total percent gained by a series. A rise counts as gained. A drop with a changed reset time is a
+ * window reset: the new window started at 0, so its first reading counts as gained too (otherwise
+ * every 5-hour session reset loses the use made before its first sample). A drop without a new reset
+ * time is provider noise or a correction and counts as nothing.
+ */
 export function percentGained(samples: readonly LimitSample[]): number {
   const sorted = samples.toSorted((a, b) => a.atMs - b.atMs);
   let gained = 0;
   for (let index = 1; index < sorted.length; index += 1) {
-    const rise = sorted[index]!.usedPercent - sorted[index - 1]!.usedPercent;
+    const previous = sorted[index - 1]!;
+    const current = sorted[index]!;
+    const rise = current.usedPercent - previous.usedPercent;
     if (rise > 0) gained += rise;
+    else if (
+      rise < 0 &&
+      previous.resetsAtMs !== null &&
+      current.resetsAtMs !== null &&
+      Math.abs(current.resetsAtMs - previous.resetsAtMs) > 60_000
+    ) {
+      gained += current.usedPercent;
+    }
   }
   return gained;
 }

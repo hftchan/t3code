@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { HourlyTotals } from "./usageMerge.ts";
 import {
+  percentGained,
   percentOfLimit,
   perPercent,
   quotaRate,
@@ -158,5 +159,19 @@ describe("delta-based quota calibration", () => {
     const session = [s(0, 0), s(1, 50), s(2, 100), s(3, 0), s(4, 40), s(5, 60)];
     const weekly = [s(0, 10), s(2, 20), s(5, 26)];
     expect(weeklyPercentPerSessionPercent(session, weekly)).toBeCloseTo(16 / 160);
+  });
+
+  it("counts the first reading after a real window reset, but not a drop within one window", () => {
+    const r1 = Date.parse("2026-12-05T05:00:00.000Z");
+    const r2 = r1 + 5 * HOUR_MS;
+    const s = (h: number, p: number, resetsAtMs: number): LimitSample => ({
+      atMs: at(h),
+      usedPercent: p,
+      resetsAtMs,
+    });
+    // 0 -> 90, reset (new window already at 8), 8 -> 20: 90 + 8 + 12 gained.
+    expect(percentGained([s(0, 0, r1), s(1, 90, r1), s(2, 8, r2), s(3, 20, r2)])).toBe(110);
+    // A correction 90 -> 88 inside one window adds nothing and jitter in resetsAt is not a reset.
+    expect(percentGained([s(0, 0, r1), s(1, 90, r1), s(2, 88, r1 + 400)])).toBe(90);
   });
 });
