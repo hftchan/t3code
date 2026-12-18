@@ -66,6 +66,20 @@ This document tracks all custom changes on top of upstream `pingdotgg/t3code` (`
   - `apps/server/src/usage/geminiWebUsage.ts` & `geminiWebUsage.test.ts`
   - `apps/server/src/claudeModelOptions.ts`, `ClaudeAdapterV2.ts`, `packages/provider-acp-registry/src/server/*`
 
+### 7. Delta-Based Quota Calibration & Limit Samples RPC (2026-12-18)
+
+- **Files:**
+  - `packages/shared/src/usageQuota.ts` (`quotaRateFromSamples`, `currentWindowSamples`, `usageBetween`, `sessionWeeklyConversion`, `percentGained`)
+  - `packages/contracts/src/usage.ts`, `packages/contracts/src/rpc.ts` (`server.getUsageLimitSamples`)
+  - `apps/server/src/usage/limitHistory.ts` (`buildLimitSampleWindows`, `readLimitSamples`), `apps/server/src/ws.ts`
+  - `packages/client-runtime/src/state/server.ts` (`usageLimitSamples` atom)
+  - `apps/web/src/components/usage/usageQuotaRates.ts` (`weeklyQuotaRates` method tag), `SessionWeeklyConversionPanel.tsx`, `UsagePage.tsx`
+- **What it does:**
+  - Serves the last 8 days of session/weekly limit samples (downsampled) from `usage-limit-history.jsonl`.
+  - `weeklyQuotaRates` measures tokens/cost per 1% from the movement of the limit between samples (needs >= 3 points) and falls back to cumulative usage over the current percent; each rate records its `method`, shown in the Usage caption tooltip.
+  - Usage page shows "1% of a 5h session = X% of weekly" with samples and span for Claude and Codex once the session series gained >= 10 points.
+- Audit notes and the compaction audit: `CHANGELOG-FORK.md` (2026-12-18) and `docs/audit-compaction-2026-12-18.md`.
+
 ## Verification Commands
 
 Run these after any edit or upstream merge:

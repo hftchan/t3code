@@ -4370,7 +4370,12 @@ const layerWsRpc = (
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
           [WS_METHODS.serverGetCodexEfficiency]: (_input) =>
             Effect.gen(function* () {
-              const grants = efficiencyGrants((yield* serverSettings.getSettings).providerInstances);
+              const settings = yield* serverSettings.getSettings.pipe(
+                Effect.mapError(
+                  () => new UsageReadError({ reason: "scanFailed", detail: "Could not read settings." }),
+                ),
+              );
+              const grants = efficiencyGrants(settings.providerInstances);
               const snapshot = efficiencySnapshots.get(JSON.stringify([config.stateDir, grants]));
               if (snapshot) return snapshot;
               return yield* Effect.fail(new UsageReadError({reason:"scanFailed", detail:"Preparing usage estimates."}));
