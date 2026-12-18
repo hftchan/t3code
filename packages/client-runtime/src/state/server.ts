@@ -1781,6 +1781,13 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshIntervalMs: 60_000,
       idleTtlMs: 0,
     }),
+    usageLimitSamples: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:usage-limit-samples",
+      tag: WS_METHODS.serverGetUsageLimitSamples,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 5 * 60_000,
+      idleTtlMs: 0,
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,

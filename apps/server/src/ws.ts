@@ -315,6 +315,7 @@ import * as UsageService from "./usage/UsageService.ts";
 import {
   efficiencyGrants, efficiencySnapshots,
 } from "./usage/codexEfficiency.ts";
+import { readLimitSamples } from "./usage/limitHistory.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -3460,6 +3461,8 @@ const layerWsRpc = (
         const layoutCommandApprovalWrites =
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const limitHistoryFileSystem = yield* FileSystem.FileSystem;
+        const limitHistoryPath = yield* Path.Path;
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
@@ -4372,6 +4375,20 @@ const layerWsRpc = (
               if (snapshot) return snapshot;
               return yield* Effect.fail(new UsageReadError({reason:"scanFailed", detail:"Preparing usage estimates."}));
             }),
+          [WS_METHODS.serverGetUsageLimitSamples]: (_input) =>
+            readLimitSamples(
+              limitHistoryPath.join(config.stateDir, "usage-limit-history.jsonl"),
+            ).pipe(
+              Effect.provideService(FileSystem.FileSystem, limitHistoryFileSystem),
+              Effect.mapError(
+                (cause) =>
+                  new UsageReadError({
+                    reason: "scanFailed",
+                    detail: "Could not read limit history.",
+                    cause,
+                  }),
+              ),
+            ),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),

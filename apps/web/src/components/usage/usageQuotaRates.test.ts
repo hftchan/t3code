@@ -4,7 +4,14 @@ import type { HourlyTotals, ModelTotals } from "@t3tools/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
 
 import { groupsForModel } from "./usageEfficiencyColumns";
-import { codexObservedRate, mergeModelsByBaseName, weeklyQuotaRates } from "./usageQuotaRates";
+import type { UsageLimitSampleWindow } from "@t3tools/contracts";
+import {
+  codexObservedRate,
+  driverSessionWeeklyConversion,
+  mergeModelsByBaseName,
+  weeklyQuotaRates,
+} from "./usageQuotaRates";
+import { sessionWeeklyLines } from "./SessionWeeklyConversionPanel";
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -53,7 +60,11 @@ describe("weeklyQuotaRates", () => {
       [pool("claudeAgent", [weekly(10, NOW + 3 * DAY_MS)])],
       [hour(NOW - HOUR_MS, "claude", 1_000_000, 5)],
     );
-    expect(rates.get("claude" as never)).toEqual({ tokensPerPct: 100_000, costPerPct: 0.5 });
+    expect(rates.get("claude" as never)).toEqual({
+      tokensPerPct: 100_000,
+      costPerPct: 0.5,
+      method: "cumulative",
+    });
   });
 
   it("uses the tightest weekly window of a pool", () => {
@@ -136,7 +147,122 @@ it("combines Neon totals and exposes default and medium as separate effort rows"
       { provider: "antigravity", model: "gemini-4-neon-medium", effort: "medium" },
       { provider: "antigravity", model: "gemini-4-neon-preview", effort: "default" },
     ],
-  } as CodexEfficiency;
+  } as unknown as CodexEfficiency;
   expect(groupsForModel(efficiency, "antigravity", models[0]!.model, true).map((g) => g.effort))
     .toEqual(["default", "medium"]);
+});
+
+function series(
+  driver: string,
+  windowId: string,
+  kind: "session" | "weekly",
+  points: ReadonlyArray<readonly [number, number]>,
+  resetsAtMs: number | null,
+): UsageLimitSampleWindow {
+  return {
+    instanceId: driver,
+    driver,
+    windowId,
+    kind,
+    windowDurationMins: kind === "weekly" ? 10080 : 300,
+    samples: points.map(([atMs, usedPercent]) => ({ atMs, usedPercent, resetsAtMs })),
+  };
+}
+
+describe("weeklyQuotaRates with limit samples", () => {
+  const resetsAt = NOW + 3 * DAY_MS;
+  const claudeWeekly = (id: string) => ({
+    ...weekly(73, resetsAt),
+    members: [
+      {
+        ...weekly(73, resetsAt).members[0]!,
+        window: { ...weekly(73, resetsAt).members[0]!.window, id },
+      },
+    ],
+  });
+
+  it("measures from the movement of a window first seen at 73%, not from 73%", () => {
+    // Seen at 70% -> 73% over two hours; 300k tokens / $3 used in those hours.
+    const samples = [
+      series(
+        "claudeAgent",
+        "seven_day",
+        "weekly",
+        [
+          [NOW - 2 * HOUR_MS, 70],
+          [NOW, 74],
+        ],
+        resetsAt,
+      ),
+    ];
+    const rates = weeklyQuotaRates(
+      [pool("claudeAgent", [claudeWeekly("seven_day")])],
+      [
+        hour(NOW - 2 * HOUR_MS, "claude", 200_000, 2),
+        hour(NOW - HOUR_MS, "claude", 200_000, 2),
+        hour(NOW - 5 * HOUR_MS, "claude", 9_000_000, 90),
+      ],
+      samples,
+    );
+    expect(rates.get("claude" as never)).toMatchObject({
+      method: "samples",
+      tokensPerPct: 100_000,
+      costPerPct: 1,
+      sampleCount: 2,
+      spanMs: 2 * HOUR_MS,
+    });
+  });
+
+  it("falls back to the cumulative rate when the samples barely moved or are for another window", () => {
+    const hourly = [hour(NOW - HOUR_MS, "claude", 7_300_000, 73)];
+    const barely = weeklyQuotaRates(
+      [pool("claudeAgent", [claudeWeekly("seven_day")])],
+      hourly,
+      [series("claudeAgent", "seven_day", "weekly", [[NOW - HOUR_MS, 72], [NOW, 73]], resetsAt)],
+    );
+    expect(barely.get("claude" as never)).toMatchObject({ method: "cumulative", tokensPerPct: 100_000 });
+    const other = weeklyQuotaRates(
+      [pool("claudeAgent", [claudeWeekly("seven_day")])],
+      hourly,
+      [series("claudeAgent", "other", "weekly", [[NOW - HOUR_MS, 10], [NOW, 40]], resetsAt)],
+    );
+    expect(other.get("claude" as never)?.method).toBe("cumulative");
+  });
+});
+
+describe("session to weekly conversion", () => {
+  const T0 = NOW - 6 * HOUR_MS;
+  const sessionPoints: Array<readonly [number, number]> = [
+    [T0, 0],
+    [T0 + HOUR_MS, 20],
+    [T0 + 2 * HOUR_MS, 50],
+  ];
+  const weeklyPoints: Array<readonly [number, number]> = [
+    [T0, 10],
+    [T0 + HOUR_MS, 11],
+    [T0 + 2 * HOUR_MS, 12.5],
+  ];
+
+  it("converts 1% of a session to a share of the weekly limit and reports samples and span", () => {
+    const windows = [
+      series("codex", "primary", "session", sessionPoints, null),
+      series("codex", "secondary", "weekly", weeklyPoints, null),
+    ];
+    const conversion = driverSessionWeeklyConversion(windows, "codex");
+    expect(conversion?.weeklyPerSession).toBeCloseTo(2.5 / 50);
+    expect(conversion?.samples).toBe(3);
+    expect(sessionWeeklyLines(windows)).toEqual([
+      { label: "Codex", weeklyPerSession: expect.closeTo(0.05, 5), samples: 3, span: "2h 0m" },
+    ]);
+  });
+
+  it("is hidden until the session has moved enough, and for other drivers", () => {
+    const small = [
+      series("claudeAgent", "five_hour", "session", [[T0, 0], [T0 + HOUR_MS, 5]], null),
+      series("claudeAgent", "seven_day", "weekly", [[T0, 10], [T0 + HOUR_MS, 11]], null),
+    ];
+    expect(sessionWeeklyLines(small)).toEqual([]);
+    expect(driverSessionWeeklyConversion(small, "antigravity")).toBeNull();
+    expect(sessionWeeklyLines([])).toEqual([]);
+  });
 });

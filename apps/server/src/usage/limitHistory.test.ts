@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 
-import { collectLimitReadings, sampleLimitHistory } from "./limitHistory.ts";
+import { buildLimitSampleWindows, collectLimitReadings, sampleLimitHistory } from "./limitHistory.ts";
 
 function provider(
   windows: ReadonlyArray<{ id: string; kind: string; usedPercent: number; resetsAt?: string }>,
@@ -82,4 +82,56 @@ it.layer(NodeServices.layer)("sampleLimitHistory", (it) => {
       ]);
     }),
   );
+});
+
+describe("buildLimitSampleWindows", () => {
+  const NOW = Date.parse("2026-12-18T12:00:00.000Z");
+  const row = (minutesAgo: number, usedPercent: number, resetsAt: string | null, windowId = "seven_day") =>
+    JSON.stringify({
+      at: new Date(NOW - minutesAgo * 60_000).toISOString(),
+      instanceId: "claudeAgent",
+      driver: "claudeAgent",
+      windowId,
+      modelIds: [],
+      kind: windowId === "five_hour" ? "session" : "weekly",
+      usedPercent,
+      resetsAt,
+      windowDurationMins: windowId === "five_hour" ? 300 : 10080,
+    });
+
+  it("downsamples flat runs, keeps changes and the last row, and tolerates resetsAt jitter", () => {
+    const lines = [
+      row(300, 10, "2026-12-23T21:00:00.000Z"),
+      row(295, 10, "2026-12-23T21:00:00.123Z"),
+      row(290, 10, "2026-12-23T20:59:59.900Z"),
+      row(285, 12, "2026-12-23T21:00:00.000Z"),
+      row(280, 12, "2026-12-23T21:00:00.000Z"),
+      row(5, 12, "2026-12-23T21:00:00.000Z"),
+      row(0, 12, "2026-12-23T21:00:00.000Z"),
+    ];
+    const [series] = buildLimitSampleWindows(lines.join("\n"), NOW);
+    expect(series?.samples.map((s) => (NOW - s.atMs) / 60_000)).toEqual([300, 285, 5, 0]);
+    expect(series?.samples.map((s) => s.usedPercent)).toEqual([10, 12, 12, 12]);
+  });
+
+  it("separates windows, drops rows older than 8 days, torn lines and monthly rows", () => {
+    const lines = [
+      row(9 * 24 * 60, 1, null),
+      "{not json",
+      row(60, 5, null, "five_hour"),
+      row(60, 20, "2026-12-23T21:00:00.000Z"),
+      JSON.stringify({ ...JSON.parse(row(30, 3, null)), kind: "monthly" }),
+    ];
+    const windows = buildLimitSampleWindows(lines.join("\n"), NOW);
+    expect(windows.map((w) => [w.windowId, w.kind, w.samples.length])).toEqual([
+      ["five_hour", "session", 1],
+      ["seven_day", "weekly", 1],
+    ]);
+    expect(windows[0]?.samples[0]?.resetsAtMs).toBeNull();
+    expect(windows[1]?.windowDurationMins).toBe(10080);
+  });
+
+  it("returns nothing for an empty file", () => {
+    expect(buildLimitSampleWindows("", NOW)).toEqual([]);
+  });
 });

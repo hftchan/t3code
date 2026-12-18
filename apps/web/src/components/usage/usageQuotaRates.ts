@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { UsageLimitSampleWindow, UsageProviderKind } from "@t3tools/contracts";
 import type {
   HourlyTotals,
   MergedUsage,
@@ -6,7 +6,16 @@ import type {
   ProviderTotals,
 } from "@t3tools/shared/usageMerge";
 import type { LimitPool } from "@t3tools/shared/usageLimits";
-import { quotaRate, quotaWindowStartMs, type QuotaRate } from "@t3tools/shared/usageQuota";
+import {
+  currentWindowSamples,
+  quotaRate,
+  quotaRateFromSamples,
+  quotaWindowStartMs,
+  sessionWeeklyConversion,
+  type LimitSample,
+  type QuotaRate,
+  type SessionWeeklyConversion,
+} from "@t3tools/shared/usageQuota";
 
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 
@@ -27,14 +36,58 @@ function providerForDriver(driver: LimitPool["driver"]): UsageProviderKind | nul
 }
 
 /**
+ * How a rate was measured: `samples` from the movement of the limit between 5-minute readings,
+ * `cumulative` from all usage since the window reset over the current percent, `observed` by the
+ * server from its own pooled ticks.
+ */
+export type QuotaRateMethod = "samples" | "cumulative" | "observed";
+
+export interface MeasuredQuotaRate extends QuotaRate {
+  readonly method: QuotaRateMethod;
+  /** Readings of the limit the rate was measured over; only for `samples`. */
+  readonly sampleCount?: number;
+  readonly spanMs?: number;
+}
+
+function toLimitSamples(series: UsageLimitSampleWindow): readonly LimitSample[] {
+  return series.samples.map((sample) => ({
+    atMs: sample.atMs,
+    usedPercent: sample.usedPercent,
+    resetsAtMs: sample.resetsAtMs,
+  }));
+}
+
+/** The series of one driver's limit window with the newest reading (several instances can report it). */
+function newestSeries(
+  windows: readonly UsageLimitSampleWindow[],
+  match: (series: UsageLimitSampleWindow) => boolean,
+): UsageLimitSampleWindow | null {
+  let best: UsageLimitSampleWindow | null = null;
+  let bestAt = -Infinity;
+  for (const series of windows) {
+    if (!match(series)) continue;
+    const at = series.samples.at(-1)?.atMs ?? -Infinity;
+    if (best === null || at > bestAt) {
+      best = series;
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
+/**
  * Each provider's tokens and API cost per 1% of its own weekly limit. The limit is read from its pool;
  * the tokens and cost come from hourly usage. A provider with no pool, or no reset time, has no rate.
+ * With recorded limit samples that moved by at least QUOTA_MIN_USED_PERCENT in the current window, the
+ * rate is measured from that movement (`samples`); otherwise it falls back to usage since the reset over
+ * the current percent (`cumulative`), which assumes this machine used all of the percent.
  */
 export function weeklyQuotaRates(
   pools: readonly LimitPool[],
   hourly: readonly HourlyTotals[],
-): ReadonlyMap<UsageProviderKind, QuotaRate> {
-  const rates = new Map<UsageProviderKind, QuotaRate>();
+  limitSamples: readonly UsageLimitSampleWindow[] = [],
+): ReadonlyMap<UsageProviderKind, MeasuredQuotaRate> {
+  const rates = new Map<UsageProviderKind, MeasuredQuotaRate>();
   for (const pool of pools) {
     const provider = providerForDriver(pool.driver);
     if (provider === null) continue;
@@ -52,6 +105,28 @@ export function weeklyQuotaRates(
     const resetTimes = weekly.members
       .map((member) => (member.window.resetsAt ? Date.parse(member.window.resetsAt) : Number.NaN))
       .filter((time) => Number.isFinite(time));
+    const windowId = weekly.members[0]?.window.id;
+    const series = newestSeries(
+      limitSamples,
+      (candidate) =>
+        candidate.kind === "weekly" &&
+        candidate.driver === pool.driver &&
+        (windowId === undefined || candidate.windowId === windowId),
+    );
+    if (series !== null) {
+      const samples = toLimitSamples(series);
+      const measured = quotaRateFromSamples(samples, provider, hourly);
+      if (measured !== null && (measured.tokensPerPct !== null || measured.costPerPct !== null)) {
+        const window = currentWindowSamples(samples);
+        rates.set(provider, {
+          ...measured,
+          method: "samples",
+          sampleCount: window.length,
+          spanMs: (window.at(-1)?.atMs ?? 0) - (window.at(0)?.atMs ?? 0),
+        });
+        continue;
+      }
+    }
     const rate = quotaRate(
       {
         kind: "weekly",
@@ -62,9 +137,33 @@ export function weeklyQuotaRates(
       provider,
       hourly,
     );
-    if (rate !== null) rates.set(provider, rate);
+    if (rate !== null) rates.set(provider, { ...rate, method: "cumulative" });
   }
   return rates;
+}
+
+/** Session-to-weekly conversion for one driver, from its session and weekly limit series. Null until enough data. */
+export function driverSessionWeeklyConversion(
+  limitSamples: readonly UsageLimitSampleWindow[],
+  driver: string,
+): SessionWeeklyConversion | null {
+  let best: SessionWeeklyConversion | null = null;
+  for (const weekly of limitSamples) {
+    if (weekly.driver !== driver || weekly.kind !== "weekly") continue;
+    const session = newestSeries(
+      limitSamples,
+      (candidate) =>
+        candidate.kind === "session" &&
+        candidate.driver === driver &&
+        candidate.instanceId === weekly.instanceId,
+    );
+    if (session === null) continue;
+    const conversion = sessionWeeklyConversion(toLimitSamples(session), toLimitSamples(weekly));
+    if (conversion !== null && (best === null || conversion.samples > best.samples)) {
+      best = conversion;
+    }
+  }
+  return best;
 }
 
 /**

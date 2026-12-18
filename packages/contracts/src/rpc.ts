@@ -445,6 +445,7 @@ import {
 import {
   CodexEfficiency,
   UsagePricing,
+  UsageLimitSamples,
   UsageReadError,
   UsageSummary,
   UsageSummaryInput,
@@ -701,6 +702,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverGetCodexEfficiency: "server.getCodexEfficiency",
+  serverGetUsageLimitSamples: "server.getUsageLimitSamples",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
   workflowsSubscribe: "workflows.subscribe",
@@ -1347,6 +1349,12 @@ const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
 const WsServerGetCodexEfficiencyRpc = Rpc.make(WS_METHODS.serverGetCodexEfficiency, {
   payload: Schema.Struct({}),
   success: CodexEfficiency,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsServerGetUsageLimitSamplesRpc = Rpc.make(WS_METHODS.serverGetUsageLimitSamples, {
+  payload: Schema.Struct({}),
+  success: UsageLimitSamples,
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
 });
 
@@ -2848,6 +2856,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerGetCodexEfficiencyRpc,
+  WsServerGetUsageLimitSamplesRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,

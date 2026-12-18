@@ -6,7 +6,6 @@ import {
 } from "@t3tools/shared/usageLimits";
 import {
   percentOfLimitFromUsage,
-  type QuotaRate,
 } from "@t3tools/shared/usageQuota";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -17,6 +16,7 @@ import {
   USAGE_CONTRACT_VERSION,
   type CodexEfficiency,
   type EnvironmentId,
+  type UsageLimitSamples,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -114,7 +114,9 @@ import {
   weeklyQuotaRates,
   weeklyResetMarkers,
   type ChartResetMarker,
+  type MeasuredQuotaRate,
 } from "./usageQuotaRates";
+import { formatSpan, SessionWeeklyConversionPanel } from "./SessionWeeklyConversionPanel";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
 import {
@@ -285,7 +287,19 @@ export function UsagePage() {
       ? presentationsWithProviders
       : new Map([...presentationsWithProviders].filter(([id]) => selectedEnvironmentIds.has(id)));
   const limitPools = collectLimitPools(collectLimitAccounts(selectedPresentations), quotaNowMs);
-  const quotaRates = new Map(weeklyQuotaRates(limitPools, quotaUsage.merged.hourly));
+  const limitSamplesResult = useAtomValue(
+    serverEnvironment.usageLimitSamples({
+      environmentId: (selectedEnvironments[0]?.environmentId ?? "") as EnvironmentId,
+      input: {},
+    }),
+  );
+  const limitSamples =
+    selectedEnvironments.length !== 1
+      ? null
+      : AsyncResult.getOrElse(limitSamplesResult, () => null);
+  const quotaRates = new Map<UsageProviderKind, MeasuredQuotaRate>(
+    weeklyQuotaRates(limitPools, quotaUsage.merged.hourly, limitSamples?.windows ?? []),
+  );
   const efficiencyResult = useAtomValue(
     serverEnvironment.codexEfficiency({
       environmentId: (selectedEnvironments[0]?.environmentId ?? "") as EnvironmentId,
@@ -298,6 +312,7 @@ export function UsagePage() {
     quotaRates.set("codex", {
       tokensPerPct: serverCodex.tokensPerPct,
       costPerPct: serverCodex.usdPerPct,
+      method: "observed",
     });
   }
   else quotaRates.delete("codex");
@@ -697,6 +712,7 @@ export function UsagePage() {
                 metric={metric}
                 efficiency={efficiency}
                 quotaRates={quotaRates}
+                limitSamples={limitSamples}
                 resetMarkers={resetMarkers}
                 selectedEnvironments={selectedEnvironments}
                 hiddenProviders={hiddenProviders}
@@ -748,6 +764,7 @@ function UsageOverview({
   metric,
   efficiency,
   quotaRates,
+  limitSamples,
   resetMarkers,
   selectedEnvironments,
   hiddenProviders,
@@ -763,7 +780,8 @@ function UsageOverview({
   readonly showingKept: boolean;
   readonly metric: UsageChartMetric;
   readonly efficiency: CodexEfficiency | null;
-  readonly quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate>;
+  readonly quotaRates: ReadonlyMap<UsageProviderKind, MeasuredQuotaRate>;
+  readonly limitSamples: UsageLimitSamples | null;
   readonly resetMarkers: readonly ChartResetMarker[];
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
@@ -843,6 +861,18 @@ function UsageOverview({
         ? providerMarkers.find((marker) => marker.key.includes(":gemini-weekly:"))
         : undefined;
     return (preferred ?? providerMarkers[0])?.resetsAtMs ?? null;
+  };
+  const rateMethodTitle = (provider: UsageProviderKind): string | undefined => {
+    const rate = quotaRates.get(provider);
+    if (rate === undefined) return undefined;
+    if (rate.method === "samples") {
+      const span = formatSpan(rate.spanMs ?? 0);
+      return gt`Measured from how the weekly limit moved across ${{ samples: rate.sampleCount ?? 0 }} readings over ${{ span }}, against the usage recorded in that time.`;
+    }
+    if (rate.method === "observed") {
+      return gt`Measured by the server from the weekly limit and the requests it recorded.`;
+    }
+    return gt`Estimated as all usage since the weekly reset divided by the current percent. This assumes this machine used all of that percent.`;
   };
   const usageCaption = (provider: UsageProviderKind) => {
     const rate = quotaRates.get(provider);
@@ -987,6 +1017,7 @@ function UsageOverview({
                   </dd>
                 </dl>
                 <p
+                  title={metric === "usage" ? rateMethodTitle(provider) : undefined}
                   className={cn(
                     "text-xs text-muted-foreground",
                     figureClass(providerLoading),
@@ -1040,6 +1071,9 @@ function UsageOverview({
             timeZone={shownWindow.timeZone}
             hour12={hour12}
           />
+          {metric === "usage" ? (
+            <SessionWeeklyConversionPanel limitSamples={limitSamples?.windows ?? null} />
+          ) : null}
           {metric === "usage" ? (
             <UsageQuotaEfficiencyChart
               providers={activeProviders}

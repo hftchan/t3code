@@ -189,15 +189,26 @@ export function percentGained(samples: readonly LimitSample[]): number {
   return gained;
 }
 
+export interface SessionWeeklyConversion {
+  /** Percent of the weekly limit that 1% of the session limit costs. */
+  readonly weeklyPerSession: number;
+  readonly sessionGain: number;
+  readonly weeklyGain: number;
+  /** Session readings inside the compared span. */
+  readonly samples: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
 /**
  * How many percent of the weekly limit 1% of the session limit costs, from both series over the same
  * span. Null until the session series has gained enough for the ratio to mean anything.
  */
-export function weeklyPercentPerSessionPercent(
+export function sessionWeeklyConversion(
   session: readonly LimitSample[],
   weekly: readonly LimitSample[],
   minSessionGain = 10,
-): number | null {
+): SessionWeeklyConversion | null {
   if (session.length === 0 || weekly.length === 0) return null;
   const fromMs = Math.max(
     Math.min(...session.map((sample) => sample.atMs)),
@@ -209,7 +220,25 @@ export function weeklyPercentPerSessionPercent(
   );
   const within = (samples: readonly LimitSample[]) =>
     samples.filter((sample) => sample.atMs >= fromMs && sample.atMs <= toMs);
-  const sessionGain = percentGained(within(session));
+  const sessionWithin = within(session);
+  const sessionGain = percentGained(sessionWithin);
   if (!(sessionGain >= minSessionGain)) return null;
-  return percentGained(within(weekly)) / sessionGain;
+  const weeklyGain = percentGained(within(weekly));
+  return {
+    weeklyPerSession: weeklyGain / sessionGain,
+    sessionGain,
+    weeklyGain,
+    samples: sessionWithin.length,
+    fromMs,
+    toMs,
+  };
+}
+
+/** The weekly percent one session percent costs; see {@link sessionWeeklyConversion}. */
+export function weeklyPercentPerSessionPercent(
+  session: readonly LimitSample[],
+  weekly: readonly LimitSample[],
+  minSessionGain = 10,
+): number | null {
+  return sessionWeeklyConversion(session, weekly, minSessionGain)?.weeklyPerSession ?? null;
 }

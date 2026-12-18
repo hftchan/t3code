@@ -245,3 +245,29 @@ export const CodexEfficiency = Schema.Struct({
   }),
 });
 export type CodexEfficiency = typeof CodexEfficiency.Type;
+
+/** One reading of a limit window, trimmed for transport: epoch milliseconds, percent used, reset time. */
+export const UsageLimitSample = Schema.Struct({
+  atMs: Schema.Number,
+  usedPercent: Schema.Number,
+  resetsAtMs: Schema.NullOr(Schema.Number),
+});
+export type UsageLimitSample = typeof UsageLimitSample.Type;
+
+/** The recent samples of one provider limit window (one `usage-limit-history.jsonl` series). */
+export const UsageLimitSampleWindow = Schema.Struct({
+  instanceId: Schema.String,
+  driver: Schema.String,
+  windowId: Schema.String,
+  kind: Schema.Literals(["session", "weekly"]),
+  windowDurationMins: Schema.NullOr(Schema.Number),
+  /** Oldest first, downsampled: value changes, reset changes, and at least one row per half hour. */
+  samples: Schema.Array(UsageLimitSample),
+});
+export type UsageLimitSampleWindow = typeof UsageLimitSampleWindow.Type;
+
+export const UsageLimitSamples = Schema.Struct({
+  generatedAt: Schema.String,
+  windows: Schema.Array(UsageLimitSampleWindow),
+});
+export type UsageLimitSamples = typeof UsageLimitSamples.Type;
