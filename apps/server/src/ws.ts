@@ -312,6 +312,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import { readSummaryWithPeers } from "./usage/UsagePeers.ts";
 import {
   efficiencyGrants, efficiencySnapshots,
 } from "./usage/codexEfficiency.ts";
@@ -4367,7 +4368,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
-          [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.serverGetUsageSummary]: (input) => readSummaryWithPeers(input),
           [WS_METHODS.serverGetCodexEfficiency]: (_input) =>
             Effect.gen(function* () {
               const settings = yield* serverSettings.getSettings.pipe(
