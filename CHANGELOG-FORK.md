@@ -4,6 +4,10 @@ Newest first. Each section is self-contained so another model can audit it witho
 
 ## 2026-12-18
 
+### System and operations changes (mini PC and G14)
+
+See `docs/SYSTEM-TECHNIQUES-2026-12-18.md` for the full list with reasons and verification. Summary: hourly usage-history gap fill from the G14 (`usage-sync-g14.timer`), sleep targets masked and `keepAwakeWhileAgentsWork=false` on the headless server, Syncthing ordered after network/Tailscale/NordVPN, nightly git bundle of the Gemini Web bridge into the synced `backups` folder, Tailscale-only key-only OpenSSH on the G14, G14 T3 autostart task. Unfixed audit findings are listed in section 4 of that file.
+
 ### Usage calibration wiring, accuracy audit, compaction audit (branch `usage-calibration-wire`)
 
 Base: `t3/unified-2026-12-18` (contains G14 WIP commit `e2674a7ad6`, which added the Codex efficiency RPC; it is kept, not reverted). Commits on top: `4a3f3ffc15` (pure functions), then the wiring and fix commits listed under Verification.
