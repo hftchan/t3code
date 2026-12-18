@@ -278,3 +278,34 @@ export function mergeModelsByBaseName(models: readonly ModelTotals[]): readonly 
   }
   return [...byKey.values()];
 }
+
+export interface CodexObservation {
+  readonly scope: string;
+  readonly percent: number;
+  readonly cost: number;
+  readonly tokens: number;
+}
+
+/** A local transcript can start well into the subscription week. Compare changes over the same period. */
+export function codexObservedRate(
+  base: CodexObservation | null,
+  current: CodexObservation | null,
+): QuotaRate | "start" | null {
+  if (!current) return null;
+  if (
+    !base ||
+    current.scope !== base.scope ||
+    ![base.percent, base.cost, base.tokens].every(Number.isFinite) ||
+    current.percent < base.percent ||
+    current.cost < base.cost ||
+    current.tokens < base.tokens
+  ) {
+    return "start";
+  }
+  const points = current.percent - base.percent;
+  if (points < 3 || current.tokens === base.tokens) return null;
+  return {
+    tokensPerPct: (current.tokens - base.tokens) / points,
+    costPerPct: current.cost > base.cost ? (current.cost - base.cost) / points : null,
+  };
+}

@@ -1,3 +1,4 @@
+import { efficiencySnapshots, efficiencyGrants, computeEfficiency, readLocalEfficiencyInputs, antigravityRequestsFromSummary } from "./usage/codexEfficiency.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -444,7 +445,7 @@ const layerHttpServer = Layer.unwrap(
         port: config.port,
         gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
         // Context takeover stays enabled (ws default) so the compression
-        // window is shared across frames — that also makes small frames cheap
+        // window is shared across frames â€” that also makes small frames cheap
         // to compress, so no size threshold is set (ws only honors
         // `threshold` when context takeover is disabled).
         websocket: { perMessageDeflate: true },
@@ -779,6 +780,41 @@ const layerUsageLimitHistory = Layer.effectDiscard(
     const registry = yield* ProviderRegistry.ProviderRegistry;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const { join } = yield* Path.Path;
+    const usage = yield* UsageService.UsageService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* Effect.gen(function* () {
+      const grants = efficiencyGrants((yield* settings.getSettings).providerInstances);
+      const key = JSON.stringify([stateDir, grants]);
+              const nowMs = Date.now();
+              const agy = yield* usage
+                .readSummary({
+                  sinceDay: new Date(nowMs - 6.9 * 24 * 3.6e6).toISOString().slice(0, 10),
+                  untilDay: new Date(nowMs).toISOString().slice(0, 10),
+                  timeZone: "UTC",
+                  resolution: "hour",
+                  sinceTime: new Date(nowMs - 6.9 * 24 * 3.6e6).toISOString(),
+                  untilTime: new Date(nowMs).toISOString(),
+                  maxStaleMs: 5 * 60_000,
+                })
+                .pipe(Effect.catch(() => Effect.succeed(null)));
+              const snapshot = yield* Effect.tryPromise({
+                try: async () => {
+                  const local = await readLocalEfficiencyInputs(stateDir, nowMs, grants);
+                  return computeEfficiency({
+                    requests: [
+                      ...local.requests,
+                      ...(agy === null || !grants.includes("antigravity") ? [] : antigravityRequestsFromSummary(agy)),
+                    ],
+                    weekly: local.weekly,
+                    nowMs,
+                  });
+                },
+
+                catch: () => new Error("Usage metrics scan failed"),
+              });
+      efficiencySnapshots.clear();
+      efficiencySnapshots.set(key, snapshot);
+    }).pipe(Effect.catch(() => Effect.logWarning("Usage metrics refresh failed")), Effect.andThen(Effect.sleep("5 minutes")), Effect.forever, Effect.forkScoped);
     yield* UsageLimitHistory.runLimitHistory({
       file: join(stateDir, "usage-limit-history.jsonl"),
       refresh: registry.refreshUsageLimits(),
@@ -848,7 +884,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
-  layerUsageLimitHistory,
+  layerUsageLimitHistory.pipe(Layer.provide(layerUsage), Layer.provide(layerServerSettings)),
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),

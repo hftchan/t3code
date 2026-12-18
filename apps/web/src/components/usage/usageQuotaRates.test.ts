@@ -1,8 +1,10 @@
 import type { LimitPool, LimitPoolWindow } from "@t3tools/shared/usageLimits";
-import type { HourlyTotals } from "@t3tools/shared/usageMerge";
+import type { CodexEfficiency } from "@t3tools/contracts";
+import type { HourlyTotals, ModelTotals } from "@t3tools/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
 
-import { weeklyQuotaRates } from "./usageQuotaRates";
+import { groupsForModel } from "./usageEfficiencyColumns";
+import { codexObservedRate, mergeModelsByBaseName, weeklyQuotaRates } from "./usageQuotaRates";
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -91,4 +93,50 @@ describe("weeklyQuotaRates", () => {
     );
     expect(barelyUsed.get("claude" as never)?.tokensPerPct ?? null).toBeNull();
   });
+});
+
+it("compares only observed Codex spend and quota changes in the same window", () => {
+  const base = { scope: "a", percent: 20, cost: 5, tokens: 100 };
+  const current = { scope: "a", percent: 24, cost: 7, tokens: 500 };
+  expect(codexObservedRate(base, current)).toEqual({ costPerPct: 0.5, tokensPerPct: 100 });
+  expect(codexObservedRate(base, { ...current, percent: 22 })).toBeNull();
+  expect(codexObservedRate(base, { ...current, scope: "b" })).toBe("start");
+  expect(codexObservedRate(base, { ...current, cost: 2 })).toBe("start");
+});
+
+it("combines Neon totals and exposes default and medium as separate effort rows", () => {
+  const usage = (model: string, totalTokens: number, costUsd: number): ModelTotals => ({
+    model,
+    provider: "antigravity",
+    totalTokens,
+    costUsd,
+    tokens: {
+      uncachedInputTokens: totalTokens,
+      cachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+    },
+    records: 1,
+    unpricedRecords: 0,
+    unpricedTokens: 0,
+    tokenShare: 0,
+    costShare: 0,
+  });
+  const models = mergeModelsByBaseName([
+    usage("gemini-4-neon", 1000, 2),
+    usage("gemini-4-neon-medium", 2000, 1),
+  ]);
+  expect(models).toHaveLength(1);
+  expect(models[0]).toMatchObject({ model: "gemini-4-neon", totalTokens: 3000, costUsd: 3, records: 2 });
+
+  const efficiency = {
+    groups: [
+      { provider: "antigravity", model: "gemini-4-neon", effort: "default" },
+      { provider: "antigravity", model: "gemini-4-neon-medium", effort: "medium" },
+      { provider: "antigravity", model: "gemini-4-neon-preview", effort: "default" },
+    ],
+  } as CodexEfficiency;
+  expect(groupsForModel(efficiency, "antigravity", models[0]!.model, true).map((g) => g.effort))
+    .toEqual(["default", "medium"]);
 });

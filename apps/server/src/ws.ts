@@ -140,6 +140,7 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
+  UsageReadError,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -311,6 +312,9 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import {
+  efficiencyGrants, efficiencySnapshots,
+} from "./usage/codexEfficiency.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -1306,7 +1310,7 @@ type ExtractedWsRpcTag =
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
-// the group, so its type cost grows with handlers × RPCs. Register remaining
+// the group, so its type cost grows with handlers Ã— RPCs. Register remaining
 // handlers in two disjoint groups to stay below TypeScript's instantiation limit.
 const SPLIT_WS_RPC_PREFIXES = [
   "server",
@@ -4361,6 +4365,13 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.serverGetCodexEfficiency]: (_input) =>
+            Effect.gen(function* () {
+              const grants = efficiencyGrants((yield* serverSettings.getSettings).providerInstances);
+              const snapshot = efficiencySnapshots.get(JSON.stringify([config.stateDir, grants]));
+              if (snapshot) return snapshot;
+              return yield* Effect.fail(new UsageReadError({reason:"scanFailed", detail:"Preparing usage estimates."}));
+            }),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),

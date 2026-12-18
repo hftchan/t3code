@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
-const STORAGE_KEY = "t3:usage:quota-rate-history:v1";
-const MAX_POINTS_PER_PROVIDER = 12 * 24 * 30; // 30 days of 5-minute samples
+const STORAGE_KEY = "t3:usage:quota-rate-history:v2";
+const MAX_POINTS_PER_PROVIDER = 12 * 24 * 7; // 7 days of 5-minute samples
 const SAMPLE_BUCKET_MS = 5 * 60_000;
 
 export interface QuotaEfficiencyPoint {
@@ -19,7 +19,7 @@ export interface QuotaEfficiencyPoint {
 
 function readHistory(): readonly QuotaEfficiencyPoint[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as QuotaEfficiencyPoint[]) : [];
@@ -30,7 +30,7 @@ function readHistory(): readonly QuotaEfficiencyPoint[] {
 
 function writeHistory(points: readonly QuotaEfficiencyPoint[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(points));
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(points));
   } catch {
     // Ignore storage quota errors.
   }
@@ -112,7 +112,7 @@ export function UsageQuotaEfficiencyChart({
       const points = history
         .filter((p) => p.provider === provider)
         .toSorted((a, b) => a.hourMs - b.hourMs);
-      const current = quotaRates.get(provider)?.costPerPct ?? points.at(-1)?.costPerPct ?? null;
+      const current = quotaRates.get(provider)?.costPerPct ?? null;
       const avg =
         points.length > 0
           ? points.reduce((sum, p) => sum + p.costPerPct, 0) / points.length
@@ -146,7 +146,7 @@ export function UsageQuotaEfficiencyChart({
           {gt`API value per 1% of weekly limit ($/1%) over time`}
         </h3>
         <span className="text-xs text-muted-foreground">
-          {gt`Higher $/1% = more API value per 1% of quota (sampled every 5m)`}
+          {gt`Codex uses server-recorded observations. Estimates exclude unpriced requests.`}
         </span>
       </div>
 

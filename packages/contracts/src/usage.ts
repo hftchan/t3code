@@ -198,3 +198,50 @@ export class UsageReadError extends Schema.TaggedError<UsageReadError>()("UsageR
     return `Usage read failed (${this.reason}): ${this.detail}`;
   }
 }
+
+/** One (provider, model, reasoning effort) row: request size, API cost, and how far a request moves its weekly limit. */
+export const CodexEfficiencyGroup = Schema.Struct({
+  provider: Schema.String,
+  /** Id of the weekly limit window this row's usage draws from. */
+  window: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  requests: NonNegativeInt,
+  avgInputTokens: NonNegativeInt,
+  avgOutputTokens: NonNegativeInt,
+  avgCostUsd: Schema.NullOr(Schema.Number),
+  pctPerUsd: Schema.NullOr(Schema.Number),
+  usdPerPct: Schema.NullOr(Schema.Number),
+  avgPctPerRequest: Schema.NullOr(Schema.Number),
+  requestsLeft: Schema.NullOr(Schema.Number),
+  /** API dollars one weekly percent buys, relative to the least-subsidised fitted row in the same window (1 = baseline). */
+  subsidyVsLowest: Schema.NullOr(Schema.Number),
+  confident: Schema.Boolean,
+});
+export type CodexEfficiencyGroup = typeof CodexEfficiencyGroup.Type;
+
+export const CodexEfficiencyWindow = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  usedPercent: Schema.Number,
+  resetsAt: Schema.NullOr(Schema.String),
+  hoursToReset: Schema.NullOr(Schema.Number),
+  burnPercentPerHour: Schema.NullOr(Schema.Number),
+  hoursToExhaust: Schema.NullOr(Schema.Number),
+  pooledTicks: NonNegativeInt,
+  /** Whole-window observed API dollars and tokens per 1% (over pooled ticks), all models together. */
+  usdPerPct: Schema.NullOr(Schema.Number),
+  tokensPerPct: Schema.NullOr(Schema.Number),
+});
+export type CodexEfficiencyWindow = typeof CodexEfficiencyWindow.Type;
+
+export const CodexEfficiency = Schema.Struct({
+  generatedAt: Schema.String,
+  windows: Schema.Array(CodexEfficiencyWindow),
+  groups: Schema.Array(CodexEfficiencyGroup),
+  samples: Schema.Struct({
+    weeklySamples: NonNegativeInt,
+    unpricedRequests: NonNegativeInt,
+  }),
+});
+export type CodexEfficiency = typeof CodexEfficiency.Type;

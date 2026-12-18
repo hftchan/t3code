@@ -1774,6 +1774,13 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       }),
     }),
+    codexEfficiency: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:codex-efficiency",
+      tag: WS_METHODS.serverGetCodexEfficiency,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 60_000,
+      idleTtlMs: 0,
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,

@@ -4,7 +4,10 @@ import {
   collectLimitPools,
   usesChatGptSharing,
 } from "@t3tools/shared/usageLimits";
-import { percentOfLimitFromUsage, type QuotaRate } from "@t3tools/shared/usageQuota";
+import {
+  percentOfLimitFromUsage,
+  type QuotaRate,
+} from "@t3tools/shared/usageQuota";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
@@ -12,6 +15,7 @@ import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Atom } from "effect/reactivity";
 import {
   USAGE_CONTRACT_VERSION,
+  type CodexEfficiency,
   type EnvironmentId,
   type UsageProviderKind,
   type UsageSummaryInput,
@@ -97,6 +101,12 @@ import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
 import { UsageQuotaEfficiencyChart } from "./UsageQuotaEfficiencyChart";
+import { CodexEfficiencyPanel } from "./CodexEfficiencyPanel";
+import {
+  aggregateEfficiency,
+  groupsForModel,
+  type EfficiencyFigures,
+} from "./usageEfficiencyColumns";
 import {
   filterUsageSinceReset,
   mergeModelsByBaseName,
@@ -263,14 +273,34 @@ export function UsagePage() {
   // A week of hourly usage, whatever period is shown, so each provider's weekly limit has its tokens.
   const nowMinute = useNowMinute();
   const quotaNowMs = Date.parse(`${nowMinute}:00Z`);
-  const quotaWindow = makeWindow(QUOTA_WINDOW_DAYS, new Date(quotaNowMs), "hour");
+  const quotaBucket = Math.floor(quotaNowMs / 300_000) * 300_000;
+  const quotaWindow = makeWindow(
+    QUOTA_WINDOW_DAYS,
+    new Date(Math.max(quotaBucket, limitsNow)),
+    "hour",
+  );
   const quotaUsage = useUsage(quotaWindow, selectedEnvironmentIds, hiddenProviders);
   const selectedPresentations =
     selectedEnvironmentIds === null
       ? presentationsWithProviders
       : new Map([...presentationsWithProviders].filter(([id]) => selectedEnvironmentIds.has(id)));
   const limitPools = collectLimitPools(collectLimitAccounts(selectedPresentations), quotaNowMs);
-  const quotaRates = weeklyQuotaRates(limitPools, quotaUsage.merged.hourly);
+  const quotaRates = new Map(weeklyQuotaRates(limitPools, quotaUsage.merged.hourly));
+  const efficiencyResult = useAtomValue(
+    serverEnvironment.codexEfficiency({
+      environmentId: (selectedEnvironments[0]?.environmentId ?? "") as EnvironmentId,
+      input: {},
+    }),
+  );
+  const efficiency = selectedEnvironments.length !== 1 ? null : AsyncResult.getOrElse(efficiencyResult, () => null);
+  const serverCodex = efficiency?.windows.find((w) => w.id === "codex");
+  if (serverCodex?.usdPerPct != null || serverCodex?.tokensPerPct != null) {
+    quotaRates.set("codex", {
+      tokensPerPct: serverCodex.tokensPerPct,
+      costPerPct: serverCodex.usdPerPct,
+    });
+  }
+  else quotaRates.delete("codex");
   const resetMarkers = weeklyResetMarkers(limitPools);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -386,7 +416,12 @@ export function UsagePage() {
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
-    void refresh(nextWindow).finally(() => {
+    const nextQuota = makeWindow(QUOTA_WINDOW_DAYS, new Date(), "hour");
+    void Promise.allSettled([
+      refresh(nextWindow),
+      quotaUsage.refresh(nextQuota),
+      refreshLimits(),
+    ]).finally(() => {
       refreshingRef.current = false;
       setIsRefreshing(false);
     });
@@ -660,6 +695,7 @@ export function UsagePage() {
                 hours={hours}
                 showingKept={sinceReset ? false : showingKept}
                 metric={metric}
+                efficiency={efficiency}
                 quotaRates={quotaRates}
                 resetMarkers={resetMarkers}
                 selectedEnvironments={selectedEnvironments}
@@ -710,6 +746,7 @@ function UsageOverview({
   hours,
   showingKept,
   metric,
+  efficiency,
   quotaRates,
   resetMarkers,
   selectedEnvironments,
@@ -725,6 +762,7 @@ function UsageOverview({
   readonly hours: readonly string[];
   readonly showingKept: boolean;
   readonly metric: UsageChartMetric;
+  readonly efficiency: CodexEfficiency | null;
   readonly quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate>;
   readonly resetMarkers: readonly ChartResetMarker[];
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
@@ -768,13 +806,17 @@ function UsageOverview({
   const breakdownPeriods: readonly (DailyTotals | HourlyTotals)[] = (
     shownHourly ? merged.hourly : merged.daily
   ).toReversed();
+  const estimatedPoints = (model: ModelTotals) => {
+    const rate = aggregateEfficiency(groupsForModel(efficiency, model.provider, model.model, true))?.usdPerPct;
+    return rate && !isModelCostUnknown(model) ? model.costUsd / rate : null;
+  };
   const modelValue = (model: ModelTotals) =>
     metric === "tokens"
       ? model.totalTokens
       : metric === "usage"
-        ? (percentOfLimitFromUsage(model, quotaRates.get(model.provider)) ?? 0)
+        ? (estimatedPoints(model) ?? 0)
         : model.costUsd;
-  const sourceModels = splitByThinking ? merged.models : mergeModelsByBaseName(merged.models);
+  const sourceModels = mergeModelsByBaseName(merged.models);
   const breakdownModels =
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(sourceModels)
@@ -811,6 +853,8 @@ function UsageOverview({
         ? ""
         : ` · ${gt`Resets ${{ time: formatDateTimeShort(new Date(nextResetMs).toISOString(), shownWindow.timeZone, hour12, locale) }}`}`;
     if (rate === undefined || tokensPerPct === null) {
+      if (provider === "codex")
+        return gt`Codex needs one account and a 3-point weekly change since observation began.`;
       return `${gt`No weekly limit reading to convert with yet`}${resetSuffix}`;
     }
     const costPerPct = rate.costPerPct === null ? "-" : formatUsd(rate.costPerPct, locale);
@@ -1007,6 +1051,10 @@ function UsageOverview({
         </div>
       </section>
 
+      {metric === "usage" && selectedEnvironments[0] !== undefined ? (
+        <CodexEfficiencyPanel data={efficiency} />
+      ) : null}
+
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-foreground">
           <T>Totals</T>
@@ -1127,11 +1175,16 @@ function UsageOverview({
                   <T>Cost</T>
                 </th>
                 <th className="py-2 pl-6 font-normal">
-                  <T>Weekly</T>
+                  <span title="Selected range cost divided by historical API dollars per weekly point. Can exceed 100 across weeks.">Est. pts</span>
                 </th>
                 <th className="hidden py-2 pl-6 font-normal sm:table-cell">
                   <T context="column heading, percentage share">Share</T>
                 </th>
+                <th className="hidden whitespace-nowrap py-2 pl-6 font-normal lg:table-cell">{gt`% per 1M tok`}</th>
+                <th className="hidden whitespace-nowrap py-2 pl-6 font-normal lg:table-cell">{gt`$ per 1%`}</th>
+                <th className="hidden whitespace-nowrap py-2 pl-6 font-normal xl:table-cell">{gt`Tok / req`}</th>
+                <th className="hidden whitespace-nowrap py-2 pl-6 font-normal xl:table-cell">{gt`% / req`}</th>
+                <th className="hidden whitespace-nowrap py-2 pl-6 font-normal xl:table-cell">{gt`$ / req`}</th>
                 <th className="py-2 pr-2 pl-6 font-normal">
                   <T>Tokens</T>
                 </th>
@@ -1140,7 +1193,7 @@ function UsageOverview({
             <tbody>
               {breakdownModels.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-muted-foreground">
+                  <td colSpan={11} className="py-6 text-center text-muted-foreground">
                     <T>No activity in this window.</T>
                   </td>
                 </tr>
@@ -1151,9 +1204,15 @@ function UsageOverview({
                   const hasBar = value > 0 && breakdownPeak > 0;
                   const share = modelShare(model, metric === "cost" ? "cost" : "tokens");
                   const rowFigures = figureClass(loadingProviders.has(model.provider));
+                  const effortGroups = groupsForModel(
+                    efficiency,
+                    model.provider,
+                    model.model,
+                    true,
+                  );
                   return (
+                    <Fragment key={key}>
                     <tr
-                      key={key}
                       className="relative border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
                     >
                       <td className="py-2.5 pr-3 pl-2 text-left text-xs">{index + 1}</td>
@@ -1192,16 +1251,44 @@ function UsageOverview({
                       </td>
                       <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
                         {formatUsageOrDash(
-                          percentOfLimitFromUsage(model, quotaRates.get(model.provider)),
+                          estimatedPoints(model),
                         )}
                       </td>
                       <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
                         {share === null ? "" : formatPercent(share, undefined, locale)}
                       </td>
+                      <EfficiencyCells
+                        figures={aggregateEfficiency(
+                          groupsForModel(efficiency, model.provider, model.model, true),
+                        )}
+                        className={rowFigures}
+                        locale={locale}
+                      />
                       <td className={cn("py-2.5 pr-2 pl-6", rowFigures)}>
                         {formatTokens(model.totalTokens, locale)}
                       </td>
                     </tr>
+                    {splitByThinking && effortGroups.length > 1
+                      ? effortGroups.map((group) => (
+                          <tr
+                            key={`${group.window}@${group.model}@${group.effort}`}
+                            className="border-b border-border/30 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+                          >
+                            <td />
+                            <td className="py-1.5 pl-6 text-left">
+                              {gt`thinking`}: {group.effort}
+                            </td>
+                            <td colSpan={3} />
+                            <EfficiencyCells
+                              figures={aggregateEfficiency([group])}
+                              className={rowFigures}
+                              locale={locale}
+                            />
+                            <td />
+                          </tr>
+                        ))
+                      : null}
+                    </Fragment>
                   );
                 })
               )}
@@ -1297,6 +1384,38 @@ function UsageOverview({
         )}
       </section>
     </div>
+  );
+}
+
+function EfficiencyCells({
+  figures,
+  className,
+  locale,
+}: {
+  readonly figures: EfficiencyFigures | null;
+  readonly className: string;
+  readonly locale: string | undefined;
+}) {
+  const dash = "—";
+  const dim = figures !== null && !figures.confident ? "opacity-60" : "";
+  return (
+    <>
+      <td className={cn("hidden py-2.5 pl-6 text-foreground lg:table-cell", className, dim)}>
+        {figures?.pctPerMillionTokens == null ? dash : `${figures.pctPerMillionTokens.toFixed(2)}%`}
+      </td>
+      <td className={cn("hidden py-2.5 pl-6 text-foreground lg:table-cell", className, dim)}>
+        {figures?.usdPerPct == null ? dash : formatUsd(figures.usdPerPct, locale)}
+      </td>
+      <td className={cn("hidden py-2.5 pl-6 xl:table-cell", className)}>
+        {figures === null ? dash : Math.round(figures.avgTokensPerRequest).toLocaleString(locale)}
+      </td>
+      <td className={cn("hidden py-2.5 pl-6 xl:table-cell", className, dim)}>
+        {figures?.avgPctPerRequest == null ? dash : `${figures.avgPctPerRequest.toFixed(3)}%`}
+      </td>
+      <td className={cn("hidden py-2.5 pl-6 xl:table-cell", className)}>
+        {figures?.avgCostPerRequest == null ? dash : formatUsd(figures.avgCostPerRequest, locale)}
+      </td>
+    </>
   );
 }
 
