@@ -108,3 +108,108 @@ export function quotaRate(
     costPerPct: perPercent(used.costUsd, reading.usedPercent),
   };
 }
+
+/** One reading of a limit window, as recorded in usage-limit-history.jsonl. */
+export interface LimitSample {
+  readonly atMs: number;
+  readonly usedPercent: number;
+  readonly resetsAtMs: number | null;
+}
+
+/** Samples of the window the newest sample belongs to (same reset time, within a minute of jitter). */
+export function currentWindowSamples(samples: readonly LimitSample[]): readonly LimitSample[] {
+  const sorted = samples.toSorted((a, b) => a.atMs - b.atMs);
+  const last = sorted.at(-1);
+  if (last === undefined) return [];
+  return sorted.filter((sample) =>
+    last.resetsAtMs === null || sample.resetsAtMs === null
+      ? sample.resetsAtMs === last.resetsAtMs
+      : Math.abs(sample.resetsAtMs - last.resetsAtMs) <= 60_000,
+  );
+}
+
+/**
+ * What a provider used between two instants. Hourly buckets are prorated by overlap, so a bucket
+ * that straddles an edge counts only its share instead of in full.
+ */
+export function usageBetween(
+  hourly: readonly HourlyTotals[],
+  provider: UsageProviderKind,
+  fromMs: number,
+  toMs: number,
+): ProviderUsage {
+  let tokens = 0;
+  let costUsd = 0;
+  for (const hour of hourly) {
+    const startMs = Date.parse(hour.hourStart);
+    if (!Number.isFinite(startMs)) continue;
+    const overlap = Math.min(startMs + HOUR_MS, toMs) - Math.max(startMs, fromMs);
+    if (!(overlap > 0)) continue;
+    const entry = hour.byProvider.get(provider);
+    if (entry === undefined) continue;
+    const share = overlap / HOUR_MS;
+    tokens += entry.totalTokens * share;
+    costUsd += entry.costUsd * share;
+  }
+  return { tokens, costUsd };
+}
+
+/**
+ * Tokens and cost per 1% from how far the limit moved while it was being watched: usage between the
+ * first and last sample of the current window, over the percent gained between them. A window first
+ * seen at 73% and now at 71% remaining is 2 points of movement, not 29 or 71. Usage from before the
+ * first sample is ignored, so a window joined late does not skew the rate.
+ */
+export function quotaRateFromSamples(
+  samples: readonly LimitSample[],
+  provider: UsageProviderKind,
+  hourly: readonly HourlyTotals[],
+): QuotaRate | null {
+  const window = currentWindowSamples(samples);
+  const first = window.at(0);
+  const last = window.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const gained = last.usedPercent - first.usedPercent;
+  if (!(gained >= QUOTA_MIN_USED_PERCENT)) return null;
+  const used = usageBetween(hourly, provider, first.atMs, last.atMs);
+  return {
+    tokensPerPct: used.tokens > 0 ? used.tokens / gained : null,
+    costPerPct: used.costUsd > 0 ? used.costUsd / gained : null,
+  };
+}
+
+/** Total percent gained by a series, counting only rises so resets back to 0 do not subtract. */
+export function percentGained(samples: readonly LimitSample[]): number {
+  const sorted = samples.toSorted((a, b) => a.atMs - b.atMs);
+  let gained = 0;
+  for (let index = 1; index < sorted.length; index += 1) {
+    const rise = sorted[index]!.usedPercent - sorted[index - 1]!.usedPercent;
+    if (rise > 0) gained += rise;
+  }
+  return gained;
+}
+
+/**
+ * How many percent of the weekly limit 1% of the session limit costs, from both series over the same
+ * span. Null until the session series has gained enough for the ratio to mean anything.
+ */
+export function weeklyPercentPerSessionPercent(
+  session: readonly LimitSample[],
+  weekly: readonly LimitSample[],
+  minSessionGain = 10,
+): number | null {
+  if (session.length === 0 || weekly.length === 0) return null;
+  const fromMs = Math.max(
+    Math.min(...session.map((sample) => sample.atMs)),
+    Math.min(...weekly.map((sample) => sample.atMs)),
+  );
+  const toMs = Math.min(
+    Math.max(...session.map((sample) => sample.atMs)),
+    Math.max(...weekly.map((sample) => sample.atMs)),
+  );
+  const within = (samples: readonly LimitSample[]) =>
+    samples.filter((sample) => sample.atMs >= fromMs && sample.atMs <= toMs);
+  const sessionGain = percentGained(within(session));
+  if (!(sessionGain >= minSessionGain)) return null;
+  return percentGained(within(weekly)) / sessionGain;
+}

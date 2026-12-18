@@ -111,3 +111,52 @@ describe("quotaRate", () => {
     ).toBeNull();
   });
 });
+
+import {
+  quotaRateFromSamples,
+  usageBetween,
+  weeklyPercentPerSessionPercent,
+  type LimitSample,
+} from "./usageQuota.ts";
+
+describe("delta-based quota calibration", () => {
+  const hourStart = (h: number) => new Date(Date.UTC(2026, 11, 18, h)).toISOString();
+  const hourly = [10, 11, 12, 13].map((h) => ({
+    day: "2026-12-18",
+    hourStart: hourStart(h),
+    totalTokens: 1000,
+    costUsd: 1,
+    byProvider: new Map([["claudeAgent", { totalTokens: 1000, costUsd: 1 }]]),
+  })) as never;
+  const at = (h: number) => Date.UTC(2026, 11, 18, h);
+  const reset = Date.UTC(2026, 11, 23);
+
+  it("prorates the hours at the edges", () => {
+    const used = usageBetween(hourly, "claudeAgent" as never, at(10) + 30 * 60_000, at(12));
+    expect(used.costUsd).toBeCloseTo(1.5);
+  });
+
+  it("uses only the movement seen, not the level it started at", () => {
+    const samples: LimitSample[] = [
+      { atMs: at(10), usedPercent: 71, resetsAtMs: reset },
+      { atMs: at(13), usedPercent: 75, resetsAtMs: reset },
+    ];
+    const rate = quotaRateFromSamples(samples, "claudeAgent" as never, hourly);
+    expect(rate?.costPerPct).toBeCloseTo(3 / 4);
+  });
+
+  it("gives no rate for movement under the noise floor", () => {
+    const samples: LimitSample[] = [
+      { atMs: at(10), usedPercent: 73, resetsAtMs: reset },
+      { atMs: at(13), usedPercent: 75, resetsAtMs: reset },
+    ];
+    expect(quotaRateFromSamples(samples, "claudeAgent" as never, hourly)).toBeNull();
+  });
+
+  it("converts 1% of the session into weekly percent, ignoring session resets", () => {
+    const s = (h: number, p: number): LimitSample => ({ atMs: at(h), usedPercent: p, resetsAtMs: null });
+    const session = [s(0, 0), s(1, 50), s(2, 100), s(3, 0), s(4, 40), s(5, 60)];
+    const weekly = [s(0, 10), s(2, 20), s(5, 26)];
+    expect(weeklyPercentPerSessionPercent(session, weekly)).toBeCloseTo(16 / 160);
+  });
+});
