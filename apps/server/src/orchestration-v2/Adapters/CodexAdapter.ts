@@ -3002,7 +3002,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               expectedTurnId: nativeTurnId,
               turnTrigger: "automation",
               prompt: PROMPT_SUGGESTION_INSTRUCTION,
-              effort: "low",
+              effort: CodexSampleUsage.promptSuggestionEffort,
             });
             yield* adapterOptions.sampleUsage
               .record({

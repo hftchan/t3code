@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{d as e,m as t,n}from"./sdk-CDhlnfIO.mjs";import{I as r,Ot as i,Un as a,Ut as o,Y as s,a as c,q as l}from"./Schema-CJjxrQG8.mjs";const u=i(o(s({dir:a(l),includeSystemMessages:a(c),upToMessageId:a(l),title:a(l),agentId:a(l),limit:a(r)})));async function runClaudeHistoryWorker(r,i,a){let{agentId:o,...s}=u(a??`{}`);if(!i)throw Error(`Claude history session id is required.`);let c=r===`getSessionMessages`?await t(i,s):r===`forkSession`?await n(i,s).then(async e=>{let n=await t(e.sessionId,s).then(e=>e.at(-1)?.uuid).catch(()=>void 0);return n===void 0?e:{...e,headMessageId:n}}):r===`getSubagentMessages`&&o!==void 0?await e(i,o,s):(()=>{throw Error(`Unknown Claude history operation.`)})();process.stdout.write(JSON.stringify(c))}export{runClaudeHistoryWorker as t};
+//# sourceMappingURL=claudeHistoryWorker-pcI4OKEa.mjs.map

@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import*as e from"node:child_process";import*as t from"node:fs/promises";async function onBtrfs(e){return process.platform===`linux`&&(await t.statfs(e).catch(()=>void 0))?.type===0x9123683e}const run=(t,n)=>new Promise(r=>{e.execFile(t,n,(e,t)=>r(e===null?t:void 0))});async function markNoCopyOnWrite(e){await onBtrfs(e)&&await run(`chattr`,[`+C`,e])}async function setNoCopyOnWrite(e,t){await onBtrfs(e)&&await run(`chattr`,[t?`+C`:`-C`,e])}async function isNoCopyOnWrite(e){return await onBtrfs(e)?(await run(`lsattr`,[`-d`,await t.realpath(e).catch(()=>e)]))?.trimStart().split(/\s/,1)[0]?.includes(`C`)??!1:!1}export{markNoCopyOnWrite as n,setNoCopyOnWrite as r,isNoCopyOnWrite as t};
+//# sourceMappingURL=noCopyOnWrite-BhaexTWR.mjs.map

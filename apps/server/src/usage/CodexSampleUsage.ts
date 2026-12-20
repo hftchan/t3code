@@ -45,6 +45,8 @@ export class CodexSampleUsageWriteError extends Schema.TaggedError<CodexSampleUs
   }
 }
 
+export const promptSuggestionEffort = "low" as const;
+
 interface Sample {
   readonly instanceId: ProviderInstanceId;
   readonly nativeThreadId: string;
@@ -84,7 +86,14 @@ const make = Effect.gen(function* () {
     // so the scanner also deduplicates a future Codex rollout containing this request.
     const lines = [
       { type: "session_meta", payload: { id: sample.nativeThreadId } },
-      { type: "turn_context", payload: { model: sample.model, turn_id: sample.nativeTurnId } },
+      {
+        type: "turn_context",
+        payload: {
+          model: sample.model,
+          turn_id: sample.nativeTurnId,
+          effort: promptSuggestionEffort,
+        },
+      },
       {
         type: "event_msg",
         payload: {

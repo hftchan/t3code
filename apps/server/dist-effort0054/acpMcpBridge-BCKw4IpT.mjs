@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{ul as e}from"./Schema-CJjxrQG8.mjs";import{r as t}from"./Argument-CPLaHpqQ.mjs";import{a as n,c as r,o as i,t as a}from"./Command-CkiYlvK5.mjs";import{r as o}from"./AcpMcpStdioBridge-CfKc5ENu.mjs";const s=a(`acp-mcp-bridge`).pipe(i(`Bridge T3 Code's MCP endpoint to stdio for ACP agents.`),n,r(()=>e(()=>o(`acp-mcp-bridge`,[])))),c=a(`acp-mcp-call`,{tool:t(`tool`),argumentsJson:t(`arguments-json`)}).pipe(i(`Call one T3 Code MCP tool from an ACP agent terminal.`),n,r(({tool:t,argumentsJson:n})=>e(()=>o(`acp-mcp-call`,[t,n]))));export{s as acpMcpBridgeCommand,c as acpMcpCallCommand};
+//# sourceMappingURL=acpMcpBridge-BCKw4IpT.mjs.map

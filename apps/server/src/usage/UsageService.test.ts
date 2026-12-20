@@ -584,6 +584,7 @@ describe("UsageService", () => {
         assert.strictEqual(bucket.totals.cachedInputTokens, 80);
         assert.strictEqual(bucket.costUsd, 34);
         assert.strictEqual(bucket.fastCostUsd, 34);
+        assert.strictEqual(bucket.model, "gpt-6-astra-low");
         yield* receipts.record(sample);
         const fs = yield* FileSystem.FileSystem;
         const { stateDir } = yield* ServerConfig.ServerConfig;

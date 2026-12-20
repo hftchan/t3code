@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import"./src-D5gE9Iv1.mjs";import{t as e}from"./Quiescence-C80mvo5Y.mjs";import{As as t,Hl as n,Id as r,Ul as i,Wc as a,Xh as o,_c as s,al as c,kc as l,lu as u,tl as d}from"./Schema-CJjxrQG8.mjs";import{C as f,E as p,m}from"./Queue-D-CLVDGw.mjs";var ProviderContinuationRequests=class extends o(`@t3tools/provider-core/server/ProviderContinuationRequests`,{defaultValue:()=>({offer:()=>u,take:d})}){};const h=r(ProviderContinuationRequests,l(function*(){let r=yield*e,o=yield*p(),l=f(o);return{offer:s(`ProviderContinuationRequests.offer`)(function(e){return n(()=>{let n=r.enqueue();return m(o,{request:e,release:n}).pipe(c(()=>i(n)),t)})}),take:a(l,({request:e,release:t})=>(t(),e)),takeTracked:l}}));export{h as n,ProviderContinuationRequests as t};
+//# sourceMappingURL=ProviderContinuationRequests-BP0oGrYI.mjs.map

@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{As as e,Cs as t,If as n,Nf as r,Tc as i,Xh as a,lg as o,ou as s,th as c,vc as l,xf as u}from"./Schema-CJjxrQG8.mjs";var ServerActivation=class extends a(`t3/serverActivation`,{defaultValue:()=>void 0}){};const withoutParentSpan=e=>e.pipe(s(e=>o(c)(e))),d=l(function*(e){let a=withoutParentSpan(e),o=yield*ServerActivation;if(o===void 0)return yield*i(a);let s=yield*r(),c=yield*i(n(s,void 0).pipe(t(o),t(a)));return yield*u(s),c}),forkParked=t=>d(t).pipe(e);export{withoutParentSpan as i,forkParked as n,d as r,ServerActivation as t};
+//# sourceMappingURL=serverActivation-Rvb6FUDJ.mjs.map

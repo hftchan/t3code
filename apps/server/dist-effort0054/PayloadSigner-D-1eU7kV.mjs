@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{Bo as e,Hl as t,Io as n,Lo as r,Ul as i,Wc as a,Wl as o,_c as s,o_ as c,pc as l,rs as u,sl as d,ts as f,zl as p}from"./Schema-CJjxrQG8.mjs";import{a as m}from"./ServerSecretStore-CrPcm8zI.mjs";const utf8=e=>new TextEncoder().encode(e),fromKey=(e,t)=>({sign:n=>t.pipe(l(t=>e.sign(t,utf8(n)).pipe(d)),a(u)),verify:(n,r)=>{let i=f(r);return c(i)||u(i.success)!==r?p(!1):t.pipe(l(t=>e.verify(t,i.success,utf8(n)).pipe(d)))}}),h=s(`PayloadSigner.fromSecret`)(function*(t){let i=yield*n,a=yield*e(r,t).pipe(d);return fromKey(i,p(a))}),g=s(`PayloadSigner.make`)(function*(a){let s=yield*m,c=yield*n,u,f=t(()=>u===void 0?s.getOrCreateRandom(a,32).pipe(l(t=>e(r,t).pipe(d)),o(e=>i(()=>{u=e}))):p(u));return fromKey(c,f)});export{g as n,h as t};
+//# sourceMappingURL=PayloadSigner-D-1eU7kV.mjs.map
