@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import{Qv as e,Ul as t,ey as n,q_ as r}from"./Schema-CJjxrQG8.mjs";import{Hn as i,Vn as a}from"./Stream-Bn2Ft5-H.mjs";const o={"~effect/Ref":{_A:n},...r,toJSON(){return{_id:`Ref`,ref:this.ref}}},makeUnsafe=e=>{let t=Object.create(o);return t.ref=a(e),t},make=e=>t(()=>makeUnsafe(e)),get=e=>t(()=>e.ref.current),s=/*#__PURE__*/ e(2,(e,n)=>t(()=>i(e.ref,n))),c=/*#__PURE__*/ e(2,(e,n)=>t(()=>{let t=e.ref.current;return e.ref.current=n,t})),l=/*#__PURE__*/ e(2,(e,n)=>t(()=>{let t=e.ref.current;return e.ref.current=n(t),t})),u=/*#__PURE__*/ e(2,(e,n)=>t(()=>{let[t,r]=n(e.ref.current);return e.ref.current=r,t})),d=/*#__PURE__*/ e(2,(e,n)=>t(()=>{e.ref.current=n(e.ref.current)})),f=/*#__PURE__*/ e(2,(e,n)=>t(()=>e.ref.current=n(e.ref.current))),getUnsafe=e=>e.ref.current;export{make as a,s as c,getUnsafe as i,d as l,c as n,makeUnsafe as o,l as r,u as s,get as t,f as u};
-//# sourceMappingURL=Ref-CCeVWfq4.mjs.map

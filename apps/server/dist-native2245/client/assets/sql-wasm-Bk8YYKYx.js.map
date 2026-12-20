@@ -1,1 +1,0 @@
-{"version":3,"file":"sql-wasm-Bk8YYKYx.js","names":["sql_wasm_default"],"sources":["../../../../node_modules/.pnpm/sql.js@1.15.0/node_modules/sql.js/dist/sql-wasm.wasm?url"],"sourcesContent":["export default import.meta.ROLLDOWN_FILE_URL_NflGZMUrz7dYTGXwBancxw"],"ignoreList":[0],"mappings":"AAAA,IAAAA,EAAe,iC"}

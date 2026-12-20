@@ -1,6 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import*as e from"node:net";import{At as t,Gf as n,N as r,Nl as i,Rt as a,Tl as o,Ul as s,Ut as c,it as l,kc as u,pc as d,ys as f}from"./Schema-CJjxrQG8.mjs";import{a as p,i as m,l as h,r as g,t as _}from"./CodexManagedTokenProtocol-DuVvJ_b_.mjs";const v=t(l([r,m.fields.instanceId,m.fields.environmentId,m.fields.profileKey])),y=a(c(m)),b=t(c(p),{onExcessProperty:`error`});async function runManagedChatGptTokenCli(t){let r=u(function*(){let[n,r,i,a]=yield*v(t),o=yield*f(s(()=>e.createConnection(n)),e=>s(()=>e.destroy()));return o.on(`error`,()=>{}),o.once(`connect`,()=>o.write(y({version:1,instanceId:r,environmentId:i,profileKey:a})+`
-`)),yield*h(o,g,_).pipe(d(b))}).pipe(i),a=await o(r);n(a)?(process.stderr.write(`Could not access the managed ChatGPT connection. Reconnect in T3 Code.
-`),process.exitCode=1):process.stdout.write(a.value.token)}export{runManagedChatGptTokenCli};
-//# sourceMappingURL=managedChatGptToken-LVTLi5nZ.mjs.map

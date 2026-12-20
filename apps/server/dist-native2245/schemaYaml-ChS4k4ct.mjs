@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import{Ki as e,Vi as t,bi as n,eu as r,kt as i,q as a}from"./Schema-CJjxrQG8.mjs";import{t as o}from"./dist-DGcdTqlG.mjs";var s=o();function formatYamlParseError(e){if(!(e instanceof s.YAMLParseError))return`Invalid YAML.`;let t=e.linePos?.[0],n=t===void 0?``:`, line=${t.line}, column=${t.col}`;return`Invalid YAML (code=${e.code}${n}).`}function parseYaml(n){return t(t=>r({try:()=>(0,s.parse)(t,n),catch:t=>new e({message:formatYamlParseError(t)})}))}function stringifyYaml(n){return t(t=>r({try:()=>(0,s.stringify)(t,n),catch:()=>new e({message:`Failed to stringify YAML.`})}))}const c=new n(parseYaml(),stringifyYaml()),fromYaml=e=>a.pipe(i(e,c));export{fromYaml};
-//# sourceMappingURL=schemaYaml-ChS4k4ct.mjs.map

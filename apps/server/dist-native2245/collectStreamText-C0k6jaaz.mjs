@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import*as e from"node:buffer";import{Wc as t}from"./Schema-CJjxrQG8.mjs";import{Tt as n}from"./Stream-Bn2Ft5-H.mjs";const decodeUtf8=t=>({text:Buffer.from(t).toString(`utf8`),invalidUtf8:!e.isUtf8(t)}),collectUint8StreamChunks=e=>{let t=e.maxBytes??1/0;return e.stream.pipe(n(()=>({chunks:[],bytes:0,truncated:!1}),(e,n)=>{if(e.truncated)return e;let r=t-e.bytes;if(r<=0)return{...e,truncated:!0};let i=n.byteLength>r?n.slice(0,r):n;e.chunks.push(i);let a=e.bytes+i.byteLength,o=n.byteLength>r;return{chunks:e.chunks,bytes:a,truncated:o}}))},collectUint8StreamText=e=>collectUint8StreamChunks(e).pipe(t(({chunks:t,bytes:n,truncated:r})=>{let i=decodeUtf8(Buffer.concat(t,n)),a=e.truncatedMarker??``;return{text:r?i.text+a:i.text,bytes:n,truncated:r,invalidUtf8:i.invalidUtf8}}));export{collectUint8StreamText as n,decodeUtf8 as r,collectUint8StreamChunks as t};
-//# sourceMappingURL=collectStreamText-C0k6jaaz.mjs.map

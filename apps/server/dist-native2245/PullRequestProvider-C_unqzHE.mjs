@@ -1,6 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import{$ as e,Hn as t,I as n,O as r,m as i,q as a}from"./Schema-CJjxrQG8.mjs";import{xf as o}from"./src-D5gE9Iv1.mjs";var PullRequestProviderError=class extends e()(`PullRequestProviderError`,{provider:o,operation:a,reason:r([`missing-tool`,`unauthenticated`,`forbidden`,`rate-limited`,`not-found`,`failed`]),detail:a,retryAt:t(n),rateLimitResource:t(a),accessHint:t(a),cause:t(i())}){get message(){return`${this.provider} failed in ${this.operation}: ${this.detail}`}};function gitHubActionsJobId(e){return e===null?null:/\/runs\/\d+\/jobs?\/(\d+)(?:[/?#]|$)/.exec(e)?.[1]??/^https:\/\/[^/]+\/[^/]+\/[^/]+\/runs\/(\d+)(?:[/?#]|$)/.exec(e)?.[1]??null}const s=32e3;function tailLogLines(e,t){let n=e.replace(/\n$/,``).split(`
-`),r=n.slice(-t).join(`
-`);if(r.length<=s)return{log:r,truncated:n.length>t};let i=r.length-s,a=/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(r.slice(i-1,i+1));return{log:r.slice(a?i+1:i),truncated:!0}}export{gitHubActionsJobId as n,tailLogLines as r,PullRequestProviderError as t};
-//# sourceMappingURL=PullRequestProvider-C_unqzHE.mjs.map
