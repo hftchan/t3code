@@ -233,6 +233,17 @@ interface Metadata {
   usages: Fields[];
 }
 
+const EFFORT_SUFFIX_RE = /-(extra-low|none|minimal|low|medium|high|xhigh|max|thinking)$/;
+
+function withDisplayEffort(base: string, names: readonly string[]): string {
+  if (!base || EFFORT_SUFFIX_RE.test(base)) return base;
+  for (const name of names) {
+    const match = EFFORT_SUFFIX_RE.exec(name);
+    if (match?.[1] !== undefined) return `${base}-${match[1]}`;
+  }
+  return base;
+}
+
 function metadata(bytes: Uint8Array, step: boolean): Metadata {
   const root = fields(bytes, step ? STEP_FIELDS : ROOT_FIELDS);
   if (!step && bytesAt(root, 1) === undefined) {
@@ -250,9 +261,10 @@ function metadata(bytes: Uint8Array, step: boolean): Metadata {
     if (retryUsage !== undefined) usages.push(fields(retryUsage.slice(), USAGE_FIELDS));
   }
   const names = [textAt(model, step ? 12 : 19), textAt(model, step ? 8 : 21)].map(modelName);
+  const chosen =
+    names.find(isConcreteModel) ?? names.find((name) => name && !/^model[_-]/.test(name)) ?? "";
   return {
-    model:
-      names.find(isConcreteModel) ?? names.find((name) => name && !/^model[_-]/.test(name)) ?? "",
+    model: withDisplayEffort(chosen, names),
     modelId:
       numberAt(model, step ? 1 : 3) || (primaryUsage === undefined ? 0 : numberAt(primaryUsage, 1)),
     timestampMs: step

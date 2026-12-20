@@ -43,7 +43,7 @@ export const EFFICIENCY_WINDOWS: Readonly<Record<string, string>> = {
 
 /** Antigravity names the reasoning level in the model id, e.g. gemini-3-pro-high. */
 export function antigravityEffort(model: string): string {
-  const match = /-(extra-low|low|medium|high)$/.exec(model);
+  const match = /-(extra-low|none|minimal|low|medium|high|xhigh|max|thinking)$/.exec(model);
   return match?.[1] ?? "default";
 }
 
