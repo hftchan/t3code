@@ -1,3 +1,0 @@
-#!/usr/bin/env node
-
-import{a as e,c as t,i as n,l as r,n as i,o as a,r as o,s,t as c}from"./AcpSessionRuntime-DAfdNT14.mjs";import{n as l,r as u,t as d}from"./posixProcessTree-DJGUzg21.mjs";export{d as AcpProcessGroupTerminationError,c as AcpSessionRuntime,i as acceptsHttpMcpServers,o as layer,n as make,l as makePosixProcessTreeController,e as parseUnifiedCgroupPath,u as posixProcessIsZombie,a as selectAcpAgentAuthMethod,s as signalLinuxCgroupRootTerm,t as terminatePosixOwnedProcessTree,r as wrapCommandForLinuxCgroup};

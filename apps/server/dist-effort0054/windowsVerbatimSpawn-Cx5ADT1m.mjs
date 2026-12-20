@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import*as e from"node:child_process";import{Ps as t,Xh as n,lu as r,tc as i,up as a}from"./Schema-CJjxrQG8.mjs";const awaitDetachedSpawn=e=>t(t=>{let n;try{n=e()}catch(e){t(i(e instanceof Error?e:new a(e)));return}n.once(`error`,e=>t(i(e))),n.once(`spawn`,()=>{n.unref(),t(r)})}),spawnDetachedVerbatim=(t,n)=>awaitDetachedSpawn(()=>e.spawn(t,n,{detached:!0,stdio:`ignore`,windowsVerbatimArguments:!0})),o=n(`t3/process/WindowsVerbatimSpawn`,{defaultValue:()=>spawnDetachedVerbatim});export{awaitDetachedSpawn as n,o as t};
-//# sourceMappingURL=windowsVerbatimSpawn-Cx5ADT1m.mjs.map

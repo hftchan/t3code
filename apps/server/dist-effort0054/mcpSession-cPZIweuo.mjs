@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";const e=`t3-tool-exposure`,t=`t3-direct-tools`,n=[`t3_thread_wait`,`delegate_task`],r=new Set(n);function parseMcpToolExposureMode(e){let t=e?.trim();return t===`deferred`||t===`deferred-proxy`?t:void 0}const i={servers:[],disabledSkills:[],fingerprint:``};function withAgentDeviceEnvironment(e,t){let n=t?.agentDeviceEnvironment;if(!n)return e;let r=n.PATH_SEPARATOR??`:`,i=e.PATH??e.Path,{PATH:a,PATH_SEPARATOR:o,...s}=n;return{...e,...s,...a?{PATH:i?`${a}${r}${i}`:a}:{}}}export{e as a,t as i,r as n,parseMcpToolExposureMode as o,i as r,withAgentDeviceEnvironment as s,n as t};
-//# sourceMappingURL=mcpSession-cPZIweuo.mjs.map

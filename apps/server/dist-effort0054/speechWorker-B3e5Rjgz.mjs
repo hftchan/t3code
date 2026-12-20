@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import{ul as e}from"./Schema-CJjxrQG8.mjs";import{i as t,n,r}from"./Argument-CPLaHpqQ.mjs";import{a as i,c as a,t as o}from"./Command-CkiYlvK5.mjs";import{r as s}from"./localSynthesisWorker-C1_fu3fB.mjs";import{r as c}from"./native-CCBI-KRc.mjs";const l=o(`__speech-worker`,{mode:n(`mode`,[`discover`,`model`,`synthesis`]),moduleUrl:r(`module-url`).pipe(t)}).pipe(i,a(({mode:t,moduleUrl:n})=>e(()=>t===`synthesis`?s():c(t,n._tag===`Some`?n.value:void 0))));export{l as speechWorkerCommand};
-//# sourceMappingURL=speechWorker-B3e5Rjgz.mjs.map

@@ -1,5 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import{h as e,i as t}from"./HostProcess-DU2-q7al.mjs";import{f as n}from"./path-CvBdqte3.mjs";import{Xl as r,_c as i,cl as a,vc as o}from"./Schema-CJjxrQG8.mjs";import{r as s}from"./ChildProcess-DkEEIXuV.mjs";import{t as c}from"./ChildProcessSpawner-CCewrKIR.mjs";const l=/^\/([a-zA-Z])(?:\/|$)/,u=o(function*(i){let o=yield*e;if(o===`win32`)return i.replace(l,(e,t)=>`${t.toUpperCase()}:/`);if(!n(i)||i.includes(`\0`)||o!==`linux`)return i;let u=yield*(yield*c).string(s(`wslpath`,[`-u`,i],{env:yield*t,stdin:`ignore`,stderr:`ignore`})).pipe(r(`1 second`),a(()=>``)),d=u.endsWith(`
-`)?u.slice(0,-1):u;return d.startsWith(`/`)?d:i}),d=i(`opensWindowsDrivePaths`)(function*(){let t=yield*e;return t===`win32`||t===`linux`&&(yield*u(`C:\\`)).startsWith(`/`)});export{u as n,d as t};
-//# sourceMappingURL=hostDrivePath-BmR50I4H.mjs.map

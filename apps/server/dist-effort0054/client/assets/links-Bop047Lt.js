@@ -1,2 +1,0 @@
-import{zB as e}from"./ownerWindow-C6FulMKm.js";var t=new Set([`http:`,`https:`,`mailto:`]);function n(n){let r=e(n);return r&&t.has(r.protocol)?r.href:void 0}export{n as t};
-//# sourceMappingURL=links-Bop047Lt.js.map

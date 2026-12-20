@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import*as e from"node:url";import*as t from"node:path";import{Yd as n,eu as r}from"./Schema-CJjxrQG8.mjs";import{c as i,r as a,t as o}from"./Path-BK3qqynK.mjs";const fileUrlOps=t=>({fromFileUrl:n=>r({try:()=>e.fileURLToPath(n,{windows:t}),catch:e=>new i({module:`Path`,method:`fromFileUrl`,cause:e})}),toFileUrl:n=>r({try:()=>e.pathToFileURL(n,{windows:t}),catch:e=>new i({module:`Path`,method:`toFileUrl`,cause:e})})});({...t.posix,.../*#__PURE__*/ fileUrlOps(!1)});const s=/*#__PURE__*/ n(o)(/*#__PURE__*/ a({...t.win32,.../*#__PURE__*/ fileUrlOps(!0)})),c=/* @__PURE__ */ n(o)(/*#__PURE__*/ a({...t,.../*#__PURE__*/ fileUrlOps(void 0)})),l=s;export{l as n,c as t};
-//# sourceMappingURL=NodePath-DvMPjoey.mjs.map

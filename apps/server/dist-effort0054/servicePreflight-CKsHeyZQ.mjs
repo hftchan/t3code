@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-
-import"./rolldown-runtime-BNelvbF0.mjs";import{t as e}from"./NodeRuntime-oCg3AHEl.mjs";import{t}from"./NodeServices-fbOs9aS5.mjs";import{a as n,c as r,h as i,i as a,p as o,t as s,w as c}from"./Command-CkiYlvK5.mjs";import{As as l,dl as u}from"./Schema-CJjxrQG8.mjs";import{t as d}from"./package-DG_nP01P.mjs";import{t as f}from"./servicePreflight-y7uG8teR.mjs";const p=s(`__service-preflight`,{databasePath:i(`database-path`),launcherProtocol:o(`launcher-protocol`)}).pipe(n,r(({databasePath:e,launcherProtocol:t})=>c(JSON.stringify(f({databasePath:e,launcherProtocol:t}))).pipe(l)));function runServicePreflightCli(n){a(p,{version:d.version})(n).pipe(u(t),e({disableErrorReporting:!0}))}export{runServicePreflightCli,p as servicePreflightCommand};
-//# sourceMappingURL=servicePreflight-CKsHeyZQ.mjs.map
