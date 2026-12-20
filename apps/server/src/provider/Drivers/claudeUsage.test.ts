@@ -32,6 +32,16 @@ function claudeLine(overrides: {
 }
 
 describe("parseClaudeLine", () => {
+  it("preserves Claude effort without changing the pricing model", () => {
+    for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
+      const line = JSON.parse(claudeLine({ messageId: "m", contentType: "text" }));
+      expect(parseClaudeLine(JSON.stringify({ ...line, effort }))[0]).toMatchObject({
+        model: "claude-fable-5",
+        effort,
+      });
+    }
+  });
+
   it("extracts token totals and a dedupe key", () => {
     const [record] = parseClaudeLine(claudeLine({ messageId: "msg_1", contentType: "text" }));
 

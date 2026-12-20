@@ -71,6 +71,25 @@ function aggregate(
 }
 
 describe("UsageAggregator", () => {
+  it("splits effort without changing prices or tokens", () => {
+    for (const resolution of ["day", "hour"] as const) {
+      const split = aggregate(
+        [record({ effort: "low" }), record({ effort: "high" })],
+        "UTC",
+        resolution,
+      ).buckets;
+      const [base] = aggregate([record(), record()], "UTC", resolution).buckets;
+      expect(split.map((b) => b.model).sort()).toEqual([
+        "claude-fable-5-high",
+        "claude-fable-5-low",
+      ]);
+      expect(split.reduce((sum, b) => sum + b.costUsd, 0)).toBeCloseTo(base!.costUsd, 10);
+      expect(split.reduce((sum, b) => sum + b.totals.outputTokens, 0)).toBe(
+        base!.totals.outputTokens,
+      );
+    }
+  });
+
   it("splits a bucket's cost by category and speed", () => {
     const [bucket] = aggregate([record(), record({ speed: "fast" })]).buckets;
 

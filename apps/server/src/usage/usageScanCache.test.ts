@@ -267,7 +267,7 @@ describe("scan cache round trip", () => {
     },
   );
 
-  it("re-parses a v14 Codex entry that skipped records and restarts a clean one when it grows", () => {
+  it("re-parses both clean and incomplete v14 Codex entries to recover effort", () => {
     const codex = (malformedRecords: readonly number[]): CachedFile => ({
       size: 10,
       mtimeMs: 100,
@@ -291,9 +291,10 @@ describe("scan cache round trip", () => {
       size: -1,
       position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
     });
-    // Served while unchanged, but its state predates the latest snapshot time, so it cannot resume.
+    // Even a clean legacy file needs a full scan to recover turn effort.
     expect(restored.get("/clean-codex.jsonl")).toEqual({
       ...codex([]),
+      size: -1,
       position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
     });
     // The migrated entries persist without a state and load again under the current version.

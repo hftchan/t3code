@@ -811,7 +811,7 @@ function UsageOverview({
     shownHourly ? merged.hourly : merged.daily
   ).toReversed();
   const levelsFor = (model: ModelTotals) =>
-    model.provider === "antigravity"
+    ["antigravity", "claude", "codex"].includes(model.provider)
       ? merged.models.filter(
           (row) =>
             row.provider === model.provider && stripThinkingSuffix(row.model) === model.model,

@@ -60,6 +60,19 @@ describe("parseCodexLine", () => {
       },
     });
 
+  it("tracks each turn independently without changing the pricing model", () => {
+    const state = initialCodexScanState();
+    for (const [index, effort] of ["low", "medium", "high", "xhigh", undefined].entries()) {
+      parseCodexLine(
+        JSON.stringify({ type: "turn_context", payload: { model: "gpt-6.3-astra", effort } }),
+        state,
+      );
+      const row = parseCodexLine(tokenCount(100 + index, 0, 20, 1), state);
+      expect(row?.model).toBe("gpt-6.3-astra");
+      expect(row?.effort).toBe(effort);
+    }
+  });
+
   it("attributes usage to the model from the preceding turn context", () => {
     const state = initialCodexScanState();
     parseCodexLine(sessionMeta, state);

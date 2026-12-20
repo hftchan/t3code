@@ -62,6 +62,10 @@ export function groupsForModel(
   return data.groups.filter(
     (g) =>
       g.provider === provider &&
-      (g.model === model || (merged && stripThinkingSuffix(g.model) === model)),
+      (merged
+        ? stripThinkingSuffix(g.model) === model
+        : provider === "claude" || provider === "codex"
+          ? (g.effort === "unknown" ? g.model : `${g.model}-${g.effort}`) === model
+          : g.model === model),
   );
 }

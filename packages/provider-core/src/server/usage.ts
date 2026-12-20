@@ -11,7 +11,19 @@ import type * as Schema from "effect/Schema";
 
 export type UsageSpeed = "standard" | "fast" | "ultrafast";
 
+export function usageEffort(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const level = value
+    .trim()
+    .toLowerCase()
+    .replace(/^extra[ _-]?high$/, "xhigh");
+  return /^(none|minimal|extra-low|low|medium|high|xhigh|max|thinking)$/.test(level)
+    ? level
+    : undefined;
+}
+
 export interface UsageRecord {
+  readonly effort?: string;
   readonly provider: UsageProviderKind;
   readonly timestampMs: number;
   readonly model: string;

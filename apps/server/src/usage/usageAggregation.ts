@@ -124,6 +124,12 @@ export function resolveModelAliases(
   return resolved;
 }
 
+// Keep the original model through pricing, filtering and service-tier lookup.
+function breakdownModel(record: UsageRecord): string {
+  return record.effort && !record.model.endsWith(`-${record.effort}`)
+    ? `${record.model}-${record.effort}` : record.model;
+}
+
 /** Matches original IDs, so an alias cannot pull excluded usage into a kept model. */
 function keepsUsageRecord(filter: UsageModelFilter | undefined, record: UsageRecord): boolean {
   if (filter === undefined) return true;
@@ -222,13 +228,13 @@ export function preAggregateFileRecords(
           ? { ...rest, model: aliasedModel }
           : { ...rest, model: aliasedModel, rateModel };
     }
-    const key = `${day}\u0000${record.provider}\u0000${record.model}`;
+    const key = `${day}\u0000${record.provider}\u0000${breakdownModel(record)}`;
     let entry = buckets.get(key);
     if (entry === undefined) {
       entry = {
         day: day as UsageDay,
         provider: record.provider,
-        model: record.model,
+        model: breakdownModel(record),
         bucket: {
           totals: { ...EMPTY_TOTALS },
           costUsd: 0,
@@ -532,7 +538,7 @@ export class UsageAggregator {
       this.#hourlyWindow === null
         ? -1
         : Math.floor((record.timestampMs - this.#hourlyWindow.sinceTimeMs) / HOUR_MS);
-    return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
+    return this.#bucketFor(day, hourIndex, record.provider, breakdownModel(record), source);
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {

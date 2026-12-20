@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
+  usageEffort,
   parseTimestampMs,
   tokenCount,
   type ProviderUsageReader,
@@ -83,10 +84,12 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
 
   const cost = record["costUSD"];
 
+  const effort = usageEffort(record["effort"]);
   const executor: UsageRecord = {
     provider: "claude",
     timestampMs,
     model,
+    ...(effort ? { effort } : {}),
     sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : "",
     totals: tokenTotals(usageRecord),
     ...cacheCreation1h(usageRecord),
@@ -131,6 +134,7 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
     requestId: true,
     sessionId: true,
     costUSD: true,
+    effort: true,
     message: { id: true, model: true, usage: true },
   },
   usageMarkers: ['"usage"'],

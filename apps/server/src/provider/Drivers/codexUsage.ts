@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import {
+  usageEffort,
   parseTimestampMs,
   type ProviderUsageReader,
   type TranscriptUsageFormat,
@@ -81,6 +82,7 @@ const CodexSpeed = Schema.Literals(["standard", "fast", "ultrafast"]);
 const CodexUnreportedRequest = Schema.Struct({
   timestampMs: Schema.Finite,
   model: Schema.String,
+  effort: Schema.optionalKey(Schema.String),
   turnId: Schema.String,
   speed: CodexSpeed,
   sawThreadSettings: Schema.Boolean,
@@ -137,6 +139,7 @@ function discardedRequests(
  */
 export const CodexScanState = Schema.Struct({
   model: Schema.mutableKey(Schema.String),
+  effort: Schema.mutableKey(Schema.optionalKey(Schema.String)),
   speed: Schema.mutableKey(CodexSpeed),
   sessionId: Schema.mutableKey(Schema.String),
   lastUsageSignature: Schema.mutableKey(Schema.NullOr(Schema.String)),
@@ -247,6 +250,9 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
 
   if (record["type"] === "turn_context") {
     state.requestLedgerActive = false;
+    const effort = usageEffort(payloadRecord["effort"]);
+    if (effort) state.effort = effort;
+    else delete state.effort;
     if (typeof payloadRecord["model"] === "string") state.model = payloadRecord["model"];
     // Model carry is useful for usage, but history recovery needs this context's own identity.
     state.turnId =
@@ -439,6 +445,7 @@ function codexAttribution(state: CodexScanState, timestampMs: number): CodexRequ
   return {
     timestampMs,
     model: state.model,
+    ...(state.effort ? { effort: state.effort } : {}),
     turnId: state.turnId,
     speed: state.speed,
     sawThreadSettings: state.sawThreadSettings,
@@ -448,7 +455,7 @@ function codexAttribution(state: CodexScanState, timestampMs: number): CodexRequ
 function codexRequestRecord(
   state: CodexScanState,
   usage: CodexTokenUsage,
-  { timestampMs, model, turnId, speed, sawThreadSettings }: CodexRequestAttribution,
+  { timestampMs, model, effort, turnId, speed, sawThreadSettings }: CodexRequestAttribution,
 ): UsageRecord {
   const inputTokens = usage.input_tokens;
   const cachedInputTokens = usage.cached_input_tokens;
@@ -469,6 +476,7 @@ function codexRequestRecord(
     provider: "codex",
     timestampMs,
     model,
+    ...(effort ? { effort } : {}),
     sessionId: state.sessionId,
     totals,
     reportedCostUsd: null,
@@ -502,6 +510,7 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
       turn_id: true,
       response_id: true,
       model: true,
+      effort: true,
       thread_settings: { service_tier: true },
       forked_from_id: true,
       source: { subagent: { thread_spawn: { parent_thread_id: true } } },

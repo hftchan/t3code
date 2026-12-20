@@ -289,17 +289,8 @@ async function readCodexRequests(rates: RateTable | null, sinceMs: number) {
   for (const file of await listJsonl(Path.join(home, "sessions"), sinceMs)) {
     const text = await Fs.readFile(file, "utf8").catch(() => "");
     const state = initialCodexScanState();
-    let effort = "unknown";
     for (const line of text.split("\n")) {
       if (line.length === 0) continue;
-      if (line.includes('"turn_context"')) {
-        try {
-          const value = (JSON.parse(line) as { payload?: { effort?: unknown } }).payload?.effort;
-          if (typeof value === "string") effort = value;
-        } catch {
-          // A torn line carries no effort.
-        }
-      }
       for (const record of parseCodexLine(line, state)) {
         if (record.dedupeKey !== undefined && record.dedupeKey !== null) {
           if (seen.has(record.dedupeKey)) continue;
@@ -312,7 +303,7 @@ async function readCodexRequests(rates: RateTable | null, sinceMs: number) {
           provider: "codex",
           window: "codex",
           model: record.model,
-          effort,
+          effort: record.effort ?? "unknown",
           count: 1,
           inputTokens: t.uncachedInputTokens + t.cachedInputTokens + t.cacheCreationTokens,
           outputTokens: t.outputTokens,
@@ -333,13 +324,6 @@ async function readClaudeRequests(rates: RateTable | null, sinceMs: number) {
     const text = await Fs.readFile(file, "utf8").catch(() => "");
     for (const line of text.split("\n")) {
       if (!line.includes('"usage"')) continue;
-      let effort = "unknown";
-      try {
-        const value = (JSON.parse(line) as { effort?: unknown }).effort;
-        if (typeof value === "string") effort = value;
-      } catch {
-        continue;
-      }
       for (const record of parseClaudeLine(line)) {
         const priced = rates === null ? null : priceUsage(rates, record);
         const t = record.totals;
@@ -348,7 +332,7 @@ async function readClaudeRequests(rates: RateTable | null, sinceMs: number) {
           provider: "claude",
           window: "claude",
           model: record.model,
-          effort,
+          effort: record.effort ?? "unknown",
           count: 1,
           inputTokens: t.uncachedInputTokens + t.cachedInputTokens + t.cacheCreationTokens,
           outputTokens: t.outputTokens,

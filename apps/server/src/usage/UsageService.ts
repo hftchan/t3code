@@ -1434,7 +1434,7 @@ export const make = Effect.gen(function* () {
           corrected !== undefined &&
           corrected.unresolvedServiceTierTurnId === undefined
         ) {
-          resolvedRecords.set(record, corrected);
+          resolvedRecords.set(record, record.effort ? { ...corrected, effort: record.effort } : corrected);
         }
       }
     }
@@ -1450,7 +1450,7 @@ export const make = Effect.gen(function* () {
           corrected.unresolvedServiceTierTurnId === undefined &&
           identity(record) === identity(corrected)
         ) {
-          resolvedRecords.set(record, corrected);
+          resolvedRecords.set(record, record.effort ? { ...corrected, effort: record.effort } : corrected);
         }
       }
     }
