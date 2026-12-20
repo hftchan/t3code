@@ -82,6 +82,15 @@ function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
 }
 
 describe("mergeUsage", () => {
+  it("counts a reused summary object once across repeated selections and peers", () => {
+    const usage = summary([bucket()], [{ provider: "claude", hostId: "mac", homePath: "/shared" }]);
+    const first = environment("a", usage);
+    const merged = mergeUsage([first, first, environment("b", usage)], USAGE_CONTRACT_VERSION);
+    expect(merged.costUsd).toBe(10);
+    expect(merged.records).toBe(5);
+    expect(merged.sessions).toBe(1);
+  });
+
   it("counts a shared transcript directory once", () => {
     const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
     const merged = mergeUsage(

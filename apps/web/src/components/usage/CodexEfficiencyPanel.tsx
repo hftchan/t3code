@@ -1,3 +1,4 @@
+import { stripThinkingSuffix } from "./usageQuotaRates";
 import type { CodexEfficiency } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 
@@ -59,7 +60,7 @@ export function CodexEfficiencyPanel({ data }: { readonly data: CodexEfficiency 
                 className={g.confident ? "" : "opacity-60"}
               >
                 <td className="py-1 pr-3">
-                  <span className="text-muted-foreground">{g.provider}</span> {g.model} · {g.effort}
+                  <span className="text-muted-foreground">{g.provider}</span> {stripThinkingSuffix(g.model)} · {g.effort === "default" && g.provider === "antigravity" ? (g.model.includes("orchestrator") ? gt`Orchestrator` : gt`Unspecified`) : g.effort}
                 </td>
                 <td className="pr-3">{g.requests}</td>
                 <td className="pr-3">

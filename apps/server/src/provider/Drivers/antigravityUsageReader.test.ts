@@ -75,6 +75,35 @@ const records = (result: Pick<Effect.Success<ReturnType<typeof readAntigravityUs
   result.files.flatMap((file) => file.records);
 
 describe("readAntigravityUsage", () => {
+  it.effect("keeps Gemini effort when the generation slug omits it", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* tempDir;
+      const levels = ["Low", "Medium", "High", "XHigh"];
+      yield* seedDatabase(path.join(dir, "levels.db"), (db) =>
+        Effect.gen(function* () {
+          yield* createTables(db);
+          for (const [index, level] of levels.entries()) {
+            const generation = protoBytes(1, [
+              ...protoBytes(4, [...protoNumber(2, 10), ...protoText(11, level)]),
+              ...protoText(19, "gemini-4-helium"),
+              ...protoText(21, `Gemini Helium (${level})`),
+            ]);
+            yield* db.run("INSERT INTO gen_metadata VALUES (?, ?)", [
+              index,
+              new Uint8Array(generation),
+            ]);
+          }
+        }),
+      );
+      const read = records(yield* readAntigravityUsage(dir, 0));
+      assert.deepStrictEqual(
+        read.map((r) => r.model).sort(),
+        levels.map((level) => `gemini-4-helium-${level.toLowerCase()}`).sort(),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "deduplicates Antigravity generation and step usage while preserving retry model and token buckets",
     () =>

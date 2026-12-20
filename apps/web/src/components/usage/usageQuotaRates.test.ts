@@ -136,6 +136,20 @@ it("combines Neon totals and exposes default and medium as separate effort rows"
     tokenShare: 0,
     costShare: 0,
   });
+  const variants = ["extra-low", "minimal", "none", "low", "medium", "high", "xhigh"].map((level) =>
+    usage("gemini-4-helium-" + level, 10, 2),
+  );
+  const combined = mergeModelsByBaseName(variants);
+  expect(combined).toHaveLength(1);
+  expect(combined[0]).toMatchObject({
+    model: "gemini-4-helium",
+    records: 7,
+    totalTokens: 70,
+    costUsd: 14,
+  });
+  const calibration = { groups: variants } as unknown as CodexEfficiency;
+  expect(groupsForModel(calibration, "antigravity", "gemini-4-helium", true)).toHaveLength(7);
+  expect(groupsForModel(calibration, "antigravity", "gemini-4-helium", false)).toHaveLength(0);
   const models = mergeModelsByBaseName([
     usage("gemini-4-neon", 1000, 2),
     usage("gemini-4-neon-medium", 2000, 1),

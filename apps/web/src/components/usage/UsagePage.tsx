@@ -203,7 +203,9 @@ function UsageModelDialogHost({
   const model =
     selectedKey === null
       ? undefined
-      : mergeModelsByBaseName(models).find((candidate) => `${candidate.provider}:${candidate.model}` === selectedKey);
+      : mergeModelsByBaseName(models).find(
+          (candidate) => `${candidate.provider}:${candidate.model}` === selectedKey,
+        );
   if (model === undefined) return null;
   return (
     <UsageModelDialog
@@ -808,11 +810,34 @@ function UsageOverview({
   const breakdownPeriods: readonly (DailyTotals | HourlyTotals)[] = (
     shownHourly ? merged.hourly : merged.daily
   ).toReversed();
-  const estimatedPoints = (model: ModelTotals, grouped = true) => {
+  const levelsFor = (model: ModelTotals) =>
+    model.provider === "antigravity"
+      ? merged.models.filter(
+          (row) =>
+            row.provider === model.provider && stripThinkingSuffix(row.model) === model.model,
+        )
+      : [];
+  const exactPoints = (model: ModelTotals) => {
     const rate = aggregateEfficiency(
-      groupsForModel(efficiency, model.provider, model.model, grouped),
+      groupsForModel(efficiency, model.provider, model.model, false),
     )?.usdPerPct;
     return rate && !isModelCostUnknown(model) ? model.costUsd / rate : null;
+  };
+  const estimatedPoints = (model: ModelTotals) => {
+    const levels = levelsFor(model);
+    if (levels.length === 0) {
+      const rate = aggregateEfficiency(
+        groupsForModel(efficiency, model.provider, model.model, true),
+      )?.usdPerPct;
+      return rate && !isModelCostUnknown(model) ? model.costUsd / rate : null;
+    }
+    let sum = 0;
+    for (const row of levels) {
+      const points = exactPoints(row);
+      if (points === null) return null;
+      sum += points;
+    }
+    return sum;
   };
   const modelValue = (model: ModelTotals) =>
     metric === "tokens"
@@ -1238,9 +1263,7 @@ function UsageOverview({
                     true,
                   );
                   // Use the filtered usage ledger even when quota calibration is missing.
-                  const levels = model.provider === "antigravity"
-                    ? merged.models.filter((row) => row.provider === model.provider && stripThinkingSuffix(row.model) === model.model)
-                    : [];
+                  const levels = levelsFor(model);
                   return (
                     <Fragment key={key}>
                       <tr className="relative border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50">
@@ -1297,41 +1320,66 @@ function UsageOverview({
                       </tr>
                       {splitByThinking && levels.some((row) => row.model !== model.model)
                         ? levels.map((row) => {
-                            const groups = groupsForModel(efficiency, row.provider, row.model, false);
-                            const effort = row.model.slice(model.model.length + 1) || gt`Unspecified`;
+                            const groups = groupsForModel(
+                              efficiency,
+                              row.provider,
+                              row.model,
+                              false,
+                            );
+                            const effort =
+                              row.model.slice(model.model.length + 1) || gt`Unspecified`;
                             const share = modelShare(row, metric === "cost" ? "cost" : "tokens");
                             return (
-                              <tr key={row.model} className="border-b border-border/30 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                              <tr
+                                key={row.model}
+                                className="border-b border-border/30 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+                              >
                                 <td />
-                                <td className="py-1.5 pl-6 text-left">{gt`thinking`}: {effort}</td>
-                                <td className="pl-6">{isModelCostUnknown(row) ? gt`Unpriced` : formatUsd(row.costUsd, locale)}</td>
-                                <td className="pl-6">{formatUsageOrDash(estimatedPoints(row, false))}</td>
-                                <td className="hidden pl-6 sm:table-cell">{share === null ? "" : formatPercent(share, undefined, locale)}</td>
-                                <EfficiencyCells figures={aggregateEfficiency(groups)} className={rowFigures} locale={locale} />
-                                <td className="pr-2 pl-6">{formatTokens(row.totalTokens, locale)}</td>
+                                <td className="py-1.5 pl-6 text-left">
+                                  {gt`thinking`}: {effort}
+                                </td>
+                                <td className="pl-6">
+                                  {isModelCostUnknown(row)
+                                    ? gt`Unpriced`
+                                    : formatUsd(row.costUsd, locale)}
+                                </td>
+                                <td className="pl-6">{formatUsageOrDash(exactPoints(row))}</td>
+                                <td className="hidden pl-6 sm:table-cell">
+                                  {share === null ? "" : formatPercent(share, undefined, locale)}
+                                </td>
+                                <EfficiencyCells
+                                  figures={aggregateEfficiency(groups)}
+                                  className={rowFigures}
+                                  locale={locale}
+                                />
+                                <td className="pr-2 pl-6">
+                                  {formatTokens(row.totalTokens, locale)}
+                                </td>
                               </tr>
                             );
                           })
-                        : splitByThinking && model.provider !== "antigravity" && effortGroups.length > 1
-                        ? effortGroups.map((group) => (
-                            <tr
-                              key={`${group.window}@${group.model}@${group.effort}`}
-                              className="border-b border-border/30 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-                            >
-                              <td />
-                              <td className="py-1.5 pl-6 text-left">
-                                {gt`thinking`}: {group.effort}
-                              </td>
-                              <td colSpan={3} />
-                              <EfficiencyCells
-                                figures={aggregateEfficiency([group])}
-                                className={rowFigures}
-                                locale={locale}
-                              />
-                              <td />
-                            </tr>
-                          ))
-                        : null}
+                        : splitByThinking &&
+                            model.provider !== "antigravity" &&
+                            effortGroups.length > 1
+                          ? effortGroups.map((group) => (
+                              <tr
+                                key={`${group.window}@${group.model}@${group.effort}`}
+                                className="border-b border-border/30 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+                              >
+                                <td />
+                                <td className="py-1.5 pl-6 text-left">
+                                  {gt`thinking`}: {group.effort}
+                                </td>
+                                <td colSpan={3} />
+                                <EfficiencyCells
+                                  figures={aggregateEfficiency([group])}
+                                  className={rowFigures}
+                                  locale={locale}
+                                />
+                                <td />
+                              </tr>
+                            ))
+                          : null}
                     </Fragment>
                   );
                 })

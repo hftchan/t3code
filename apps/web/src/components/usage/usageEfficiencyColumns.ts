@@ -43,7 +43,8 @@ export function aggregateEfficiency(
         ? priced.reduce((sum, g) => sum + g.requests * g.avgCostUsd!, 0) / pricedRequests
         : null,
     avgPctPerRequest: fittedRequests > 0 ? fittedPct / fittedRequests : null,
-    pctPerMillionTokens: fittedTokens > 0 && fittedPct > 0 ? (fittedPct / fittedTokens) * 1e6 : null,
+    pctPerMillionTokens:
+      fittedTokens > 0 && fittedPct > 0 ? (fittedPct / fittedTokens) * 1e6 : null,
     usdPerPct: fittedPct > 0 && fittedCost > 0 ? fittedCost / fittedPct : null,
     subsidyVsLowest: subsidies.length > 0 ? Math.max(...subsidies) : null,
     confident: groups.every((g) => g.confident),
