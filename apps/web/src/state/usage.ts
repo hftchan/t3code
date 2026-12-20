@@ -2,7 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
+  type CodexEfficiency,
   type EnvironmentId,
+  type UsageLimitSamples,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -20,6 +22,7 @@ import {
   selectEnvironmentUsage,
   type EnvironmentUsageStatus,
 } from "@t3tools/client-runtime/state/usage-selection";
+import { mergeCodexEfficiency, mergeLimitSampleWindows } from "../components/usage/usageQuotaRates";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
@@ -218,5 +221,55 @@ export function useUsage(
     shown,
     isPartial: answeredCount > 0 && stillReporting > 0,
     refresh,
+  };
+}
+
+interface EnvCalibration {
+  readonly environmentId: EnvironmentId;
+  readonly limitSamples: UsageLimitSamples | null;
+  readonly efficiency: CodexEfficiency | null;
+}
+
+const usageCalibrationAtom = Atom.make((get): readonly EnvCalibration[] => {
+  const presentations = get(environmentPresentations.presentationsAtom);
+  const results: EnvCalibration[] = [];
+  for (const [environmentId, presentation] of presentations) {
+    const sessionResult = get(environmentSession.sessionStateAtom(environmentId));
+    const access = resolveUsageAccess(
+      {
+        connectionPhase: presentation.connection.phase,
+        session: AsyncResult.getOrElse(sessionResult, () => null),
+        hasSessionError: sessionResult._tag === "Failure",
+      },
+      mSource,
+    );
+    if (!access.canReadDiagnostics) continue;
+    const samplesResult = get(serverEnvironment.usageLimitSamples({ environmentId, input: {} }));
+    const efficiencyResult = get(serverEnvironment.codexEfficiency({ environmentId, input: {} }));
+    results.push({
+      environmentId,
+      limitSamples: AsyncResult.getOrElse(samplesResult, () => null),
+      efficiency: AsyncResult.getOrElse(efficiencyResult, () => null),
+    });
+  }
+  return results;
+}).pipe(Atom.withLabel("web-usage:calibration"));
+
+/**
+ * Reads and merges `usageLimitSamples` and `codexEfficiency` across all selected environments
+ * so multi-environment views preserve Codex rates, Session-to-weekly conversion, and efficiency panels.
+ */
+export function useUsageCalibration(selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null): {
+  readonly limitSamples: UsageLimitSamples | null;
+  readonly efficiency: CodexEfficiency | null;
+} {
+  const entries = useAtomValue(usageCalibrationAtom);
+  const selected =
+    selectedEnvironmentIds === null
+      ? entries
+      : entries.filter((entry) => selectedEnvironmentIds.has(entry.environmentId));
+  return {
+    limitSamples: mergeLimitSampleWindows(selected.map((entry) => entry.limitSamples)),
+    efficiency: mergeCodexEfficiency(selected.map((entry) => entry.efficiency)),
   };
 }

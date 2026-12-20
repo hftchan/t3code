@@ -1,4 +1,12 @@
-import type { UsageLimitSampleWindow, UsageProviderKind } from "@t3tools/contracts";
+import type {
+  CodexEfficiency,
+  CodexEfficiencyGroup,
+  CodexEfficiencyWindow,
+  UsageLimitSample,
+  UsageLimitSamples,
+  UsageLimitSampleWindow,
+  UsageProviderKind,
+} from "@t3tools/contracts";
 import type {
   HourlyTotals,
   MergedUsage,
@@ -406,5 +414,230 @@ export function codexObservedRate(
   return {
     tokensPerPct: (current.tokens - base.tokens) / points,
     costPerPct: current.cost > base.cost ? (current.cost - base.cost) / points : null,
+  };
+}
+
+const SAMPLE_DEDUPE_BUCKET_MS = 60_000;
+
+/**
+ * Merges `UsageLimitSamples` from one or more environments into a single canonical view.
+ * Readings for the same `(driver, windowId, kind)` are unioned and deduplicated within
+ * 1-minute buckets (keeping the highest `usedPercent` when two machines observed the same tick),
+ * so multi-environment views never drop or double-count shared account limits.
+ */
+export function mergeLimitSampleWindows(
+  responses: readonly (UsageLimitSamples | null)[],
+): UsageLimitSamples | null {
+  const valid = responses.filter((entry): entry is UsageLimitSamples => entry !== null);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return valid[0]!;
+
+  let latestGeneratedAt = valid[0]!.generatedAt;
+  let latestGeneratedMs = Date.parse(latestGeneratedAt) || 0;
+  const byKey = new Map<
+    string,
+    {
+      head: Omit<UsageLimitSampleWindow, "samples">;
+      samplesByBucket: Map<string, UsageLimitSample>;
+    }
+  >();
+
+  for (const response of valid) {
+    const genMs = Date.parse(response.generatedAt) || 0;
+    if (genMs > latestGeneratedMs) {
+      latestGeneratedMs = genMs;
+      latestGeneratedAt = response.generatedAt;
+    }
+    for (const window of response.windows) {
+      const key = `${window.driver}\u0000${window.windowId}\u0000${window.kind}`;
+      let entry = byKey.get(key);
+      if (entry === undefined) {
+        entry = {
+          head: {
+            instanceId: window.instanceId,
+            driver: window.driver,
+            windowId: window.windowId,
+            kind: window.kind,
+            windowDurationMins: window.windowDurationMins,
+          },
+          samplesByBucket: new Map(),
+        };
+        byKey.set(key, entry);
+      } else if (entry.head.windowDurationMins === null && window.windowDurationMins !== null) {
+        entry.head = { ...entry.head, windowDurationMins: window.windowDurationMins };
+      }
+      for (const sample of window.samples) {
+        const atBucket = Math.floor(sample.atMs / SAMPLE_DEDUPE_BUCKET_MS);
+        const resetBucket =
+          sample.resetsAtMs === null ? "" : Math.floor(sample.resetsAtMs / SAMPLE_DEDUPE_BUCKET_MS);
+        const bucketKey = `${atBucket}:${resetBucket}`;
+        const existing = entry.samplesByBucket.get(bucketKey);
+        if (
+          existing === undefined ||
+          sample.usedPercent > existing.usedPercent ||
+          (sample.usedPercent === existing.usedPercent && sample.atMs > existing.atMs)
+        ) {
+          entry.samplesByBucket.set(bucketKey, sample);
+        }
+      }
+    }
+  }
+
+  return {
+    generatedAt: latestGeneratedAt,
+    windows: [...byKey.values()].map((entry) => ({
+      ...entry.head,
+      samples: [...entry.samplesByBucket.values()].toSorted((a, b) => a.atMs - b.atMs),
+    })),
+  };
+}
+
+function weightedAverage(
+  pairs: readonly (readonly [value: number | null, weight: number])[],
+): number | null {
+  let num = 0;
+  let den = 0;
+  for (const [value, weight] of pairs) {
+    if (value === null || !Number.isFinite(value) || !(weight > 0)) continue;
+    num += value * weight;
+    den += weight;
+  }
+  return den > 0 ? num / den : null;
+}
+
+/**
+ * Merges `CodexEfficiency` snapshots from one or more environments.
+ * - Windows use `pooledTicks`-weighted rates so overlapping account ticks are not double-counted,
+ *   while current status (`usedPercent`, `resetsAt`) comes from the highest/latest observation.
+ * - Groups sum local `requests` and compute request-weighted averages.
+ */
+export function mergeCodexEfficiency(
+  responses: readonly (CodexEfficiency | null)[],
+): CodexEfficiency | null {
+  const valid = responses.filter((entry): entry is CodexEfficiency => entry !== null);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return valid[0]!;
+
+  let latestGeneratedAt = valid[0]!.generatedAt;
+  let latestGeneratedMs = Date.parse(latestGeneratedAt) || 0;
+  let weeklySamples = 0;
+  let unpricedRequests = 0;
+
+  const windowsById = new Map<string, CodexEfficiencyWindow[]>();
+  const groupsByKey = new Map<string, CodexEfficiencyGroup[]>();
+
+  for (const response of valid) {
+    const genMs = Date.parse(response.generatedAt) || 0;
+    if (genMs > latestGeneratedMs) {
+      latestGeneratedMs = genMs;
+      latestGeneratedAt = response.generatedAt;
+    }
+    weeklySamples = Math.max(weeklySamples, response.samples.weeklySamples);
+    unpricedRequests += response.samples.unpricedRequests;
+    for (const window of response.windows) {
+      const list = windowsById.get(window.id) ?? [];
+      list.push(window);
+      windowsById.set(window.id, list);
+    }
+    for (const group of response.groups) {
+      const key = `${group.provider}\u0000${group.window}\u0000${group.model}\u0000${group.effort}`;
+      const list = groupsByKey.get(key) ?? [];
+      list.push(group);
+      groupsByKey.set(key, list);
+    }
+  }
+
+  const windows: CodexEfficiencyWindow[] = [...windowsById.values()].map((list) => {
+    const freshest = list.toSorted(
+      (a, b) =>
+        (Date.parse(b.resetsAt ?? "") || 0) - (Date.parse(a.resetsAt ?? "") || 0) ||
+        b.usedPercent - a.usedPercent ||
+        b.pooledTicks - a.pooledTicks,
+    )[0]!;
+    const usdPerPct = weightedAverage(
+      list.map((w) => [w.usdPerPct, Math.max(1, w.pooledTicks)] as const),
+    );
+    const tokensPerPct = weightedAverage(
+      list.map((w) => [w.tokensPerPct, Math.max(1, w.pooledTicks)] as const),
+    );
+    const burnPercentPerHour = weightedAverage(
+      list.map((w) => [w.burnPercentPerHour, Math.max(1, w.pooledTicks)] as const),
+    );
+    const remaining = Math.max(0, 100 - freshest.usedPercent);
+    return {
+      ...freshest,
+      pooledTicks: Math.max(...list.map((w) => w.pooledTicks)),
+      usdPerPct,
+      tokensPerPct,
+      burnPercentPerHour,
+      hoursToExhaust:
+        burnPercentPerHour !== null && burnPercentPerHour > 0
+          ? remaining / burnPercentPerHour
+          : null,
+    };
+  });
+
+  const remainingByWindow = new Map(windows.map((w) => [w.id, Math.max(0, 100 - w.usedPercent)]));
+  const draftGroups: CodexEfficiencyGroup[] = [...groupsByKey.values()].map((list) => {
+    const first = list[0]!;
+    const totalRequests = list.reduce((sum, g) => sum + g.requests, 0);
+    const avgInputTokens = Math.round(
+      weightedAverage(list.map((g) => [g.avgInputTokens, g.requests] as const)) ?? 0,
+    );
+    const avgOutputTokens = Math.round(
+      weightedAverage(list.map((g) => [g.avgOutputTokens, g.requests] as const)) ?? 0,
+    );
+    const avgCostUsd = weightedAverage(list.map((g) => [g.avgCostUsd, g.requests] as const));
+    const pctPerUsd = weightedAverage(list.map((g) => [g.pctPerUsd, g.requests] as const));
+    const usdPerPct = pctPerUsd !== null && pctPerUsd > 0 ? 1 / pctPerUsd : null;
+    const avgPctPerRequest =
+      pctPerUsd !== null && avgCostUsd !== null ? pctPerUsd * avgCostUsd : null;
+    const remaining = remainingByWindow.get(first.window);
+    return {
+      provider: first.provider,
+      window: first.window,
+      model: first.model,
+      effort: first.effort,
+      requests: totalRequests,
+      avgInputTokens,
+      avgOutputTokens,
+      avgCostUsd,
+      pctPerUsd,
+      usdPerPct,
+      avgPctPerRequest,
+      requestsLeft:
+        avgPctPerRequest !== null && avgPctPerRequest > 0 && remaining !== undefined
+          ? Math.floor(remaining / avgPctPerRequest)
+          : null,
+      subsidyVsLowest: null,
+      confident: list.some((g) => g.confident),
+    };
+  });
+
+  const baselineByWindow = new Map<string, number>();
+  for (const g of draftGroups) {
+    if (g.usdPerPct === null || !(g.usdPerPct > 0)) continue;
+    const prev = baselineByWindow.get(g.window);
+    if (prev === undefined || g.usdPerPct < prev) baselineByWindow.set(g.window, g.usdPerPct);
+  }
+  const groups = draftGroups
+    .map((g) => {
+      const baseline = baselineByWindow.get(g.window);
+      return {
+        ...g,
+        subsidyVsLowest:
+          g.usdPerPct !== null && baseline !== undefined ? g.usdPerPct / baseline : null,
+      };
+    })
+    .toSorted((a, b) => b.requests - a.requests);
+
+  return {
+    generatedAt: latestGeneratedAt,
+    windows,
+    groups,
+    samples: {
+      weeklySamples,
+      unpricedRequests,
+    },
   };
 }

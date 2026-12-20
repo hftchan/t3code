@@ -8,6 +8,8 @@ import type { UsageLimitSampleWindow } from "@t3tools/contracts";
 import {
   codexObservedRate,
   driverSessionWeeklyConversion,
+  mergeCodexEfficiency,
+  mergeLimitSampleWindows,
   mergeModelsByBaseName,
   weeklyQuotaRates,
 } from "./usageQuotaRates";
@@ -139,7 +141,12 @@ it("combines Neon totals and exposes default and medium as separate effort rows"
     usage("gemini-4-neon-medium", 2000, 1),
   ]);
   expect(models).toHaveLength(1);
-  expect(models[0]).toMatchObject({ model: "gemini-4-neon", totalTokens: 3000, costUsd: 3, records: 2 });
+  expect(models[0]).toMatchObject({
+    model: "gemini-4-neon",
+    totalTokens: 3000,
+    costUsd: 3,
+    records: 2,
+  });
 
   const efficiency = {
     groups: [
@@ -148,8 +155,9 @@ it("combines Neon totals and exposes default and medium as separate effort rows"
       { provider: "antigravity", model: "gemini-4-neon-preview", effort: "default" },
     ],
   } as unknown as CodexEfficiency;
-  expect(groupsForModel(efficiency, "antigravity", models[0]!.model, true).map((g) => g.effort))
-    .toEqual(["default", "medium"]);
+  expect(
+    groupsForModel(efficiency, "antigravity", models[0]!.model, true).map((g) => g.effort),
+  ).toEqual(["default", "medium"]);
 });
 
 function series(
@@ -215,17 +223,34 @@ describe("weeklyQuotaRates with limit samples", () => {
 
   it("falls back to the cumulative rate when the samples barely moved or are for another window", () => {
     const hourly = [hour(NOW - HOUR_MS, "claude", 7_300_000, 73)];
-    const barely = weeklyQuotaRates(
-      [pool("claudeAgent", [claudeWeekly("seven_day")])],
-      hourly,
-      [series("claudeAgent", "seven_day", "weekly", [[NOW - HOUR_MS, 72], [NOW, 73]], resetsAt)],
-    );
-    expect(barely.get("claude" as never)).toMatchObject({ method: "cumulative", tokensPerPct: 100_000 });
-    const other = weeklyQuotaRates(
-      [pool("claudeAgent", [claudeWeekly("seven_day")])],
-      hourly,
-      [series("claudeAgent", "other", "weekly", [[NOW - HOUR_MS, 10], [NOW, 40]], resetsAt)],
-    );
+    const barely = weeklyQuotaRates([pool("claudeAgent", [claudeWeekly("seven_day")])], hourly, [
+      series(
+        "claudeAgent",
+        "seven_day",
+        "weekly",
+        [
+          [NOW - HOUR_MS, 72],
+          [NOW, 73],
+        ],
+        resetsAt,
+      ),
+    ]);
+    expect(barely.get("claude" as never)).toMatchObject({
+      method: "cumulative",
+      tokensPerPct: 100_000,
+    });
+    const other = weeklyQuotaRates([pool("claudeAgent", [claudeWeekly("seven_day")])], hourly, [
+      series(
+        "claudeAgent",
+        "other",
+        "weekly",
+        [
+          [NOW - HOUR_MS, 10],
+          [NOW, 40],
+        ],
+        resetsAt,
+      ),
+    ]);
     expect(other.get("claude" as never)?.method).toBe("cumulative");
   });
 });
@@ -258,11 +283,166 @@ describe("session to weekly conversion", () => {
 
   it("is hidden until the session has moved enough, and for other drivers", () => {
     const small = [
-      series("claudeAgent", "five_hour", "session", [[T0, 0], [T0 + HOUR_MS, 5]], null),
-      series("claudeAgent", "seven_day", "weekly", [[T0, 10], [T0 + HOUR_MS, 11]], null),
+      series(
+        "claudeAgent",
+        "five_hour",
+        "session",
+        [
+          [T0, 0],
+          [T0 + HOUR_MS, 5],
+        ],
+        null,
+      ),
+      series(
+        "claudeAgent",
+        "seven_day",
+        "weekly",
+        [
+          [T0, 10],
+          [T0 + HOUR_MS, 11],
+        ],
+        null,
+      ),
     ];
     expect(sessionWeeklyLines(small)).toEqual([]);
     expect(driverSessionWeeklyConversion(small, "antigravity")).toBeNull();
     expect(sessionWeeklyLines([])).toEqual([]);
+  });
+});
+
+describe("multi-environment calibration merges", () => {
+  const T0 = NOW - 6 * HOUR_MS;
+
+  it("unions and deduplicates limit samples across environments within 1-minute buckets", () => {
+    const g14 = {
+      generatedAt: "2026-12-20T09:00:00.000Z",
+      windows: [
+        series(
+          "codex",
+          "weekly",
+          "weekly",
+          [
+            [T0, 10],
+            [T0 + HOUR_MS, 15],
+          ],
+          NOW + DAY_MS,
+        ),
+      ],
+    };
+    const minipc = {
+      generatedAt: "2026-12-20T09:05:00.000Z",
+      windows: [
+        // Same minute bucket as G14's second point, slightly higher usedPercent wins.
+        series(
+          "codex",
+          "weekly",
+          "weekly",
+          [
+            [T0 + HOUR_MS + 10_000, 16],
+            [T0 + 2 * HOUR_MS, 20],
+          ],
+          NOW + DAY_MS,
+        ),
+      ],
+    };
+
+    const merged = mergeLimitSampleWindows([g14, minipc]);
+    expect(merged?.generatedAt).toBe("2026-12-20T09:05:00.000Z");
+    expect(merged?.windows).toHaveLength(1);
+    expect(merged?.windows[0]?.samples.map((s) => s.usedPercent)).toEqual([10, 16, 20]);
+  });
+
+  it("returns null when all limit sample inputs are null", () => {
+    expect(mergeLimitSampleWindows([null, null])).toBeNull();
+  });
+
+  it("merges codex efficiency with pooledTicks-weighted window rates and request-weighted groups", () => {
+    const g14: CodexEfficiency = {
+      generatedAt: "2026-12-20T09:00:00.000Z",
+      windows: [
+        {
+          id: "codex",
+          label: "Codex weekly",
+          usedPercent: 40,
+          resetsAt: "2026-12-27T03:00:00.000Z",
+          hoursToReset: 100,
+          burnPercentPerHour: 1,
+          hoursToExhaust: 60,
+          pooledTicks: 10,
+          usdPerPct: 0.8,
+          tokensPerPct: 1_000_000,
+        },
+      ],
+      groups: [
+        {
+          provider: "codex",
+          window: "codex",
+          model: "gpt-5",
+          effort: "high",
+          requests: 10,
+          avgInputTokens: 1000,
+          avgOutputTokens: 100,
+          avgCostUsd: 0.1,
+          pctPerUsd: 1,
+          usdPerPct: 1,
+          avgPctPerRequest: 0.1,
+          requestsLeft: 600,
+          subsidyVsLowest: 1,
+          confident: true,
+        },
+      ],
+      samples: { weeklySamples: 475, unpricedRequests: 2 },
+    };
+    const minipc: CodexEfficiency = {
+      generatedAt: "2026-12-20T09:05:00.000Z",
+      windows: [
+        {
+          id: "codex",
+          label: "Codex weekly",
+          usedPercent: 42,
+          resetsAt: "2026-12-27T03:00:00.000Z",
+          hoursToReset: 99,
+          burnPercentPerHour: 2,
+          hoursToExhaust: 29,
+          pooledTicks: 30,
+          usdPerPct: 1.2,
+          tokensPerPct: 2_000_000,
+        },
+      ],
+      groups: [
+        {
+          provider: "codex",
+          window: "codex",
+          model: "gpt-5",
+          effort: "high",
+          requests: 30,
+          avgInputTokens: 2000,
+          avgOutputTokens: 300,
+          avgCostUsd: 0.3,
+          pctPerUsd: 2,
+          usdPerPct: 0.5,
+          avgPctPerRequest: 0.6,
+          requestsLeft: 96,
+          subsidyVsLowest: 1,
+          confident: false,
+        },
+      ],
+      samples: { weeklySamples: 451, unpricedRequests: 3 },
+    };
+
+    const merged = mergeCodexEfficiency([g14, minipc]);
+    expect(merged).not.toBeNull();
+    const codex = merged!.windows.find((w) => w.id === "codex")!;
+    expect(codex.usedPercent).toBe(42);
+    expect(codex.pooledTicks).toBe(30);
+    // (0.8 * 10 + 1.2 * 30) / 40 = 1.1
+    expect(codex.usdPerPct).toBeCloseTo(1.1, 6);
+    // (1M * 10 + 2M * 30) / 40 = 1.75M
+    expect(codex.tokensPerPct).toBeCloseTo(1_750_000, 0);
+    expect(merged!.samples.weeklySamples).toBe(475);
+    expect(merged!.samples.unpricedRequests).toBe(5);
+    expect(merged!.groups[0]?.requests).toBe(40);
+    expect(merged!.groups[0]?.avgInputTokens).toBe(1750);
+    expect(merged!.groups[0]?.confident).toBe(true);
   });
 });

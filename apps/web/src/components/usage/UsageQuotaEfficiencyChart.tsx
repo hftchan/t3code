@@ -17,9 +17,13 @@ export interface QuotaEfficiencyPoint {
   readonly tokensPerPct: number;
 }
 
-function readHistory(): readonly QuotaEfficiencyPoint[] {
+function storageKeyFor(scopeKey: string): string {
+  return `${STORAGE_KEY}:${scopeKey}`;
+}
+
+function readHistory(scopeKey: string): readonly QuotaEfficiencyPoint[] {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(storageKeyFor(scopeKey));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as QuotaEfficiencyPoint[]) : [];
@@ -28,9 +32,9 @@ function readHistory(): readonly QuotaEfficiencyPoint[] {
   }
 }
 
-function writeHistory(points: readonly QuotaEfficiencyPoint[]): void {
+function writeHistory(scopeKey: string, points: readonly QuotaEfficiencyPoint[]): void {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(points));
+    window.sessionStorage.setItem(storageKeyFor(scopeKey), JSON.stringify(points));
   } catch {
     // Ignore storage quota errors.
   }
@@ -41,15 +45,24 @@ export function UsageQuotaEfficiencyChart({
   quotaRates,
   timeZone,
   hour12,
+  scopeKey = "all",
 }: {
   readonly providers: readonly UsageProviderKind[];
   readonly quotaRates: ReadonlyMap<UsageProviderKind, QuotaRate>;
   readonly timeZone: string;
   readonly hour12: boolean;
+  readonly scopeKey?: string;
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const [history, setHistory] = useState<readonly QuotaEfficiencyPoint[]>(readHistory);
+  const [history, setHistory] = useState<readonly QuotaEfficiencyPoint[]>(() =>
+    readHistory(scopeKey),
+  );
+  const [loadedScope, setLoadedScope] = useState(scopeKey);
+  if (loadedScope !== scopeKey) {
+    setLoadedScope(scopeKey);
+    setHistory(readHistory(scopeKey));
+  }
 
   // Record at most one sample per provider per 5-minute bucket whenever valid quotaRates are observed.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists 5-minute $/1% observations to localStorage
@@ -100,10 +113,10 @@ export function UsageQuotaEfficiencyChart({
         }
       }
       trimmed.reverse();
-      writeHistory(trimmed);
+      writeHistory(scopeKey, trimmed);
       return trimmed;
     });
-  }, [quotaRates]);
+  }, [quotaRates, scopeKey]);
 
   const activeSet = new Set(providers);
   const series = providers
