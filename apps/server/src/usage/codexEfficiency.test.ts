@@ -55,6 +55,8 @@ describe("computeEfficiency", () => {
 
   it("derives antigravity effort and window from the model id", () => {
     expect(antigravityEffort("gemini-3-pro-high")).toBe("high");
+    expect(antigravityEffort("gemini-4-helium-xhigh")).toBe("xhigh");
+    expect(antigravityEffort("gemini-4-neon-medium")).toBe("medium");
     expect(antigravityEffort("gemini-3-flash")).toBe("default");
     expect(antigravityWindow("claude-opus-5-5-thinking")).toBe("agy-3p");
     expect(antigravityWindow("gemini-3-pro-low")).toBe("agy-gemini");

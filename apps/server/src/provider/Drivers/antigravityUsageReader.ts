@@ -168,7 +168,7 @@ export const antigravityRateModel = (model: string) => {
     model.startsWith("gemini-") && model.endsWith("-h")
       ? model.slice(0, -2)
       : model.replace(
-          /-(?:extra-low|low|medium|high|tiered|control|thinking|agent|orchestrator|trial|n|r)$/,
+          /-(?:extra-low|none|minimal|low|medium|high|xhigh|max|tiered|control|thinking|agent|orchestrator|trial|n|r)$/,
           "",
         );
   return /^gemini-3-flash-(?:agent(?:-[ab])?|[ab])$/.test(model)
