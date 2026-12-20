@@ -214,4 +214,30 @@ describe("usage pricing", () => {
       );
     }
   });
+
+  it("follows LiteLLM alias_of entries and strips thinking-level suffixes", () => {
+    const table = parseRateTable({
+      "gemini/gemini-helium": rate(1.5e-6, 7.5e-8),
+      "gemini/gemini-4-helium": { alias_of: "gemini/gemini-helium" },
+      "cycle/a": { alias_of: "cycle/b" },
+      "cycle/b": { alias_of: "cycle/a" },
+    });
+
+    const expected = lookupRate(table, "gemini/gemini-helium");
+    expect(expected).not.toBeNull();
+    expect(lookupRate(table, "gemini/gemini-4-helium")).toEqual(expected);
+    for (const model of [
+      "gemini-4-helium",
+      "gemini-4-helium-extra-low",
+      "gemini-4-helium-low",
+      "gemini-4-helium-medium",
+      "gemini-4-helium-high",
+      "gemini-4-helium-xhigh",
+      "gemini-helium-medium",
+    ]) {
+      expect(lookupRate(table, model)).toEqual(expected);
+    }
+    expect(lookupRate(table, "cycle/a")).toBeNull();
+    expect(lookupRate(table, "cycle/b")).toBeNull();
+  });
 });

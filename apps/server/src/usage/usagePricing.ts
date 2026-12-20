@@ -183,6 +183,30 @@ export function parseRateTable(document: unknown): RateTable {
     });
   }
 
+  // Follow LiteLLM `alias_of` pointers (e.g. `gemini/gemini-4-helium -> gemini/gemini-helium`).
+  const rawEntries = document as Record<string, unknown>;
+  const pendingAliases: Array<{ readonly key: string; readonly target: string }> = [];
+  for (const [name, raw] of Object.entries(rawEntries)) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const aliasOf = (raw as LiteLlmEntry)["alias_of"];
+    if (typeof aliasOf !== "string") continue;
+    const key = normalizeRateKey(name);
+    const target = normalizeRateKey(aliasOf);
+    if (key.length === 0 || target.length === 0 || table.has(key)) continue;
+    pendingAliases.push({ key, target });
+  }
+  const aliasMap = new Map(pendingAliases.map((entry) => [entry.key, entry.target]));
+  for (const { key, target } of pendingAliases) {
+    let cursor: string | undefined = target;
+    const visited = new Set<string>([key]);
+    while (cursor !== undefined && !table.has(cursor) && !visited.has(cursor)) {
+      visited.add(cursor);
+      cursor = aliasMap.get(cursor);
+    }
+    const resolved = cursor === undefined ? undefined : table.get(cursor);
+    if (resolved !== undefined) table.set(key, resolved);
+  }
+
   const aliasCandidates = new Map<string, { rate: ModelRate | null; firstParty: boolean }>();
   for (const [key, rate] of table) {
     const slash = key.indexOf("/");
@@ -289,6 +313,8 @@ function stripVariantSuffix(key: string): string {
   return bracket === -1 ? key : key.slice(0, bracket);
 }
 
+const THINKING_LEVEL_SUFFIX_RE = /-(?:extra-low|none|minimal|low|medium|high|xhigh|max|thinking)$/;
+
 // Synthetic messages are unbilled; bare family names are generation-ambiguous and remain unpriced.
 const UNPRICEABLE_MODELS = new Set([
   "<synthetic>",
@@ -328,7 +354,16 @@ function resolveRate(table: RateTable, model: string): ModelRate | null {
   const key = stripVariantSuffix(normalizeRateKey(model));
   const bareName = bareModelName(key);
   if (bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName)) return null;
-  return table.get(key) ?? null;
+  const exact = table.get(key);
+  if (exact !== undefined) return exact;
+  const withoutThinking = key.replace(THINKING_LEVEL_SUFFIX_RE, "");
+  if (withoutThinking !== key && withoutThinking.length > 0) {
+    const baseBareName = bareModelName(withoutThinking);
+    if (baseBareName.length > 0 && !UNPRICEABLE_MODELS.has(baseBareName)) {
+      return table.get(withoutThinking) ?? null;
+    }
+  }
+  return null;
 }
 
 export type PricedRecord = Pick<
