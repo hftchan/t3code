@@ -1,3 +1,4 @@
+import { stripThinkingSuffix } from "./usageQuotaRates";
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
@@ -56,7 +57,7 @@ export function UsageModelDialog({
   const locale = useLocale();
   const usage = mergeAnsweredUsage(
     environments,
-    (bucket) => bucket.provider === model.provider && bucket.model === model.model,
+    (bucket) => bucket.provider === model.provider && stripThinkingSuffix(bucket.model) === model.model,
   );
   const providers = [model.provider];
   const presentation = PROVIDER_PRESENTATION[model.provider];

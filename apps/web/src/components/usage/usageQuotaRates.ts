@@ -344,7 +344,7 @@ export function filterUsageSinceReset(
   };
 }
 
-const THINKING_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max|thinking)$/i;
+const THINKING_SUFFIX_RE = /-(?:extra-low|none|minimal|low|medium|high|xhigh|max|thinking)$/i;
 
 /** Strips a trailing thinking/effort suffix (e.g. `-low`, `-medium`, `-high`) from a model id. */
 export function stripThinkingSuffix(model: string): string {

@@ -1,3 +1,4 @@
+import { stripThinkingSuffix } from "./usageQuotaRates";
 import type { CodexEfficiency, CodexEfficiencyGroup, UsageProviderKind } from "@t3tools/contracts";
 
 export interface EfficiencyFigures {
@@ -60,6 +61,6 @@ export function groupsForModel(
   return data.groups.filter(
     (g) =>
       g.provider === provider &&
-      (g.model === model || (merged && g.model.startsWith(`${model}-`) && /^(extra-low|low|medium|high|xhigh|max|thinking)$/.test(g.model.slice(model.length + 1)))),
+      (g.model === model || (merged && stripThinkingSuffix(g.model) === model)),
   );
 }
