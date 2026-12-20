@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{s as e}from"./observability-B0OY1H_L.mjs";function structuralProtocolMethod(e){return e.length<=128&&/^[A-Za-z][A-Za-z0-9._:/-]*$/.test(e)?e:`unknown`}function summarizeNativeProtocolPayload(t){if(t===null)return{valueType:`null`};if(typeof t==`string`)return{valueType:`string`,byteLength:new TextEncoder().encode(t).byteLength};if(t instanceof Uint8Array)return{valueType:`bytes`,byteLength:t.byteLength};if(Array.isArray(t))return{valueType:`array`,itemCount:t.length};if(typeof t!=`object`)return{valueType:typeof t};try{let n=t;return{valueType:`object`,fieldCount:Object.keys(n).length,...typeof n._tag==`string`?{messageTag:e(n)}:{},...typeof n.tag==`string`?{method:structuralProtocolMethod(n.tag)}:{}}}catch{return{valueType:`object`}}}export{summarizeNativeProtocolPayload as n,structuralProtocolMethod as t};
+//# sourceMappingURL=nativeProtocolLogging-CKUJVWmb.mjs.map

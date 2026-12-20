@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+
+export{t as acpRegistryLiveCatalogKey,n as acpRegistryProbeFailure,r as acpRegistryProbeResult,i as deleteAcpRegistrySession,a as disableAcpRegistryProvider,o as listAcpRegistryProviders,s as listAcpRegistrySessions,c as logoutAcpRegistry,l as makeAcpRegistryManagementRuntime,u as normalizeAcpRegistryAuthMethods,d as normalizeAcpRegistryCommands,f as normalizeAcpRegistryLiveConfiguration,p as normalizeAcpRegistryWebUrl,m as probeAcpRegistryConfiguration,h as setAcpRegistryProvider}from"./probe-DZ4bg6-Q.mjs";

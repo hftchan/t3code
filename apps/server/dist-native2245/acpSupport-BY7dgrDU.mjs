@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+
+import{n as e,t}from"./constants-DT-vsT6W.mjs";import{a as n,c as r,i,n as a,o,r as s,s as c,t as l}from"./acpSupport-DuL2xGNZ.mjs";export{t as KIRO_AGENT_CONFIG_ID,l as KIRO_AUTOPILOT_CONFIG_ID,a as KIRO_EFFORT_CONFIG_ID,s as KIRO_MODEL_CONFIG_ID,e as KIRO_SUPPORTED_RUNTIME_MODES,i as kiroApprovalOptions,n as kiroApprovalPresentation,o as kiroAutopilotValue,c as kiroPermissionDisposition,r as makeKiroAcpRuntime};

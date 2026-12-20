@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";function normalizeSecureRelayUrl(e){try{let t=new URL(e.trim());return t.protocol!==`https:`||t.username.length>0||t.password.length>0||t.search.length>0||t.hash.length>0||!/^\/+$/u.test(t.pathname)?null:t.origin}catch{return null}}function isSecureRelayUrl(e){return normalizeSecureRelayUrl(e)!==null}function readBuildTimeValue(e){return e===void 0?``:e.trim()}const e=normalizeSecureRelayUrl(``)??``,t=readBuildTimeValue(``),n=readBuildTimeValue(``),r=!!((normalizeSecureRelayUrl(process.env.T3CODE_RELAY_URL??``)??e)&&(process.env.T3CODE_CLERK_PUBLISHABLE_KEY?.trim()||t)&&(process.env.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim()||n));export{readBuildTimeValue as a,r as i,t as n,isSecureRelayUrl as o,e as r,normalizeSecureRelayUrl as s,n as t};
+//# sourceMappingURL=hasCloudPublicConfig-DrIDCBhB.mjs.map

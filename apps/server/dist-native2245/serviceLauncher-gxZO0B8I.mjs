@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{r as e}from"./serviceLauncher-DfwDZ4Dn.mjs";function parseServiceLauncherArgs(e){let t,n,r;for(let i=0;i<e.length;i+=2){let a=e[i],o=e[i+1];if(o===void 0)return;if(a===`--base-dir`)t=o;else if(a===`--log-file`)n=o;else if(a===`--service-unit`)r=o;else return}return{baseDir:t,logFile:n,serviceUnit:r}}async function runServiceLauncherCli(t){try{await e(t)}catch(e){let t=e instanceof Error?e.message:String(e);process.stderr.write(`[service-launcher] ${t}\n`),process.exitCode=1}}export{parseServiceLauncherArgs,runServiceLauncherCli};
+//# sourceMappingURL=serviceLauncher-gxZO0B8I.mjs.map

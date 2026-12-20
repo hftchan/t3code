@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import"./remote-DTXGBO48.mjs";const e=`https://app.t3.codes`,t=[`openid`,`profile`,`email`,`offline_access`];function buildConnectAuthorizeRequestUrl(e){let t=new URL(`/connect`,e.hostedAppUrl);return t.hash=new URLSearchParams([[`state`,e.state],[`challenge`,e.challenge],[`port`,String(e.loopbackPort)]]).toString(),t.toString()}function connectLoopbackRedirectUri(e){return`http://127.0.0.1:${e}/callback`}export{connectLoopbackRedirectUri as i,e as n,buildConnectAuthorizeRequestUrl as r,t};
+//# sourceMappingURL=connectAuth-b9XY8Tyh.mjs.map

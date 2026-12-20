@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import{$ as e,Hn as t,I as n,O as r,m as i,q as a}from"./Schema-CJjxrQG8.mjs";import{bo as o}from"./src-D5gE9Iv1.mjs";var IssueTrackerError=class extends e()(`IssueTrackerError`,{tracker:o,operation:a,reason:r([`missing-tool`,`unauthenticated`,`rate-limited`,`not-found`,`failed`]),detail:a,retryAt:t(n),cause:t(i())}){get message(){return`${this.tracker} failed in ${this.operation}: ${this.detail}`}};function isStandaloneIssueTracker(e){return`standalone`in e}export{isStandaloneIssueTracker as n,IssueTrackerError as t};
+//# sourceMappingURL=IssueTracker-BRdKSO3A.mjs.map

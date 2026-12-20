@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+
+import"./rolldown-runtime-BNelvbF0.mjs";import*as e from"node:path";import*as t from"node:fs/promises";async function antigravityManagedPath(n,r,i){let a=n,o;for(let[n,s]of r.entries()){a=e.join(a,s),o=await t.lstat(a).catch(()=>void 0);let c=i===`file`&&n===r.length-1;if(o===void 0||o.isSymbolicLink()||(c?!o.isFile():!o.isDirectory()))return}if(o!==void 0)return await t.realpath(a).catch(()=>void 0)===a?{path:a,info:o}:void 0}const antigravityProfileRoot=e=>t.realpath(e).catch(()=>void 0);export{antigravityProfileRoot as n,antigravityManagedPath as t};
+//# sourceMappingURL=AntigravityProfilePaths-DN3CgCw0.mjs.map
