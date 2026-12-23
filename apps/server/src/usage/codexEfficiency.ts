@@ -533,11 +533,12 @@ export const efficiencyKey = (stateDir: string, grants: ReadonlyArray<string>) =
 export const efficiencySnapshots = new Map<string, CodexEfficiency>();
 /** Requests behind the snapshot with the same key; request outcomes take their cost from here. */
 export const efficiencyRequests = new Map<string, ReadonlyArray<EfficiencyRequest>>();
+/** Drivers whose usage may be read. An instance with no `enabled` value is on by default. */
 export function efficiencyGrants(
   instances: Record<string, { driver: string; enabled?: boolean; usageAccess?: string }>,
 ) {
   return Object.values(instances)
-    .filter((v) => v.enabled && v.usageAccess === "allowed")
+    .filter((v) => v.enabled !== false && v.usageAccess === "allowed")
     .map((v) => v.driver)
     .sort();
 }

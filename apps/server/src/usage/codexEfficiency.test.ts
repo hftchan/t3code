@@ -3,6 +3,7 @@ import {
   antigravityEffort,
   antigravityWindow,
   computeEfficiency,
+  efficiencyGrants,
   type EfficiencyRequest,
 } from "./codexEfficiency.ts";
 
@@ -97,4 +98,14 @@ it("does not infer separate rates from inseparable effort levels", () => {
   const out = computeEfficiency({ requests, weekly: { codex: weekly }, nowMs: 3 * H });
   expect(out.windows[0]?.usdPerPct).toBe(3);
   expect(out.groups.every((g) => g.usdPerPct === null)).toBe(true);
+});
+
+it("counts an instance without an enabled value as on", () => {
+  expect(
+    efficiencyGrants({
+      claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" },
+      codex: { driver: "codex", enabled: false, usageAccess: "allowed" },
+      antigravity: { driver: "antigravity", enabled: true },
+    }),
+  ).toEqual(["claudeAgent"]);
 });
