@@ -1,4 +1,12 @@
-import { efficiencyRequests, efficiencySnapshots, efficiencyGrants, computeEfficiency, readLocalEfficiencyInputs, antigravityRequestsFromSummary } from "./usage/codexEfficiency.ts";
+import {
+  efficiencyKey,
+  efficiencyRequests,
+  efficiencySnapshots,
+  efficiencyGrants,
+  computeEfficiency,
+  readLocalEfficiencyInputs,
+  antigravityRequestsFromSummary,
+} from "./usage/codexEfficiency.ts";
 import { layerUsagePeerRoute } from "./usage/UsagePeers.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
@@ -785,36 +793,46 @@ const layerUsageLimitHistory = Layer.effectDiscard(
     const settings = yield* ServerSettings.ServerSettingsService;
     yield* Effect.gen(function* () {
       const grants = efficiencyGrants((yield* settings.getSettings).providerInstances);
-      const key = JSON.stringify([stateDir, grants]);
-              const nowMs = Date.now();
-              const agy = yield* usage
-                .readSummary({
-                  sinceDay: new Date(nowMs - 6.9 * 24 * 3.6e6).toISOString().slice(0, 10),
-                  untilDay: new Date(nowMs).toISOString().slice(0, 10),
-                  timeZone: "UTC",
-                  resolution: "hour",
-                  sinceTime: new Date(nowMs - 6.9 * 24 * 3.6e6).toISOString(),
-                  untilTime: new Date(nowMs).toISOString(),
-                  maxStaleMs: 5 * 60_000,
-                })
-                .pipe(Effect.catch(() => Effect.succeed(null)));
-              const snapshot = yield* Effect.tryPromise({
-                try: async () => {
-                  const local = await readLocalEfficiencyInputs(stateDir, nowMs, grants);
-                  const requests = [
-                    ...local.requests,
-                    ...(agy === null || !grants.includes("antigravity") ? [] : antigravityRequestsFromSummary(agy)),
-                  ];
-                  return { requests, efficiency: computeEfficiency({ requests, weekly: local.weekly, nowMs }) };
-                },
+      const key = efficiencyKey(stateDir, grants);
+      const nowMs = Date.now();
+      const agy = yield* usage
+        .readSummary({
+          sinceDay: new Date(nowMs - 6.9 * 24 * 3.6e6).toISOString().slice(0, 10),
+          untilDay: new Date(nowMs).toISOString().slice(0, 10),
+          timeZone: "UTC",
+          resolution: "hour",
+          sinceTime: new Date(nowMs - 6.9 * 24 * 3.6e6).toISOString(),
+          untilTime: new Date(nowMs).toISOString(),
+          maxStaleMs: 5 * 60_000,
+        })
+        .pipe(Effect.catch(() => Effect.succeed(null)));
+      const snapshot = yield* Effect.tryPromise({
+        try: async () => {
+          const local = await readLocalEfficiencyInputs(stateDir, nowMs, grants);
+          const requests = [
+            ...local.requests,
+            ...(agy === null || !grants.includes("antigravity")
+              ? []
+              : antigravityRequestsFromSummary(agy)),
+          ];
+          return {
+            requests,
+            efficiency: computeEfficiency({ requests, weekly: local.weekly, nowMs }),
+          };
+        },
 
-                catch: () => new Error("Usage metrics scan failed"),
-              });
+        catch: () => new Error("Usage metrics scan failed"),
+      });
       efficiencySnapshots.clear();
       efficiencySnapshots.set(key, snapshot.efficiency);
       efficiencyRequests.clear();
       efficiencyRequests.set(key, snapshot.requests);
-    }).pipe(Effect.catch(() => Effect.logWarning("Usage metrics refresh failed")), Effect.andThen(Effect.sleep("5 minutes")), Effect.forever, Effect.forkScoped);
+    }).pipe(
+      Effect.catch(() => Effect.logWarning("Usage metrics refresh failed")),
+      Effect.andThen(Effect.sleep("5 minutes")),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     yield* UsageLimitHistory.runLimitHistory({
       file: join(stateDir, "usage-limit-history.jsonl"),
       refresh: registry.refreshUsageLimits(),

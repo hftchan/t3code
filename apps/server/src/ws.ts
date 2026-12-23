@@ -314,7 +314,9 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import { readSummaryWithPeers } from "./usage/UsagePeers.ts";
 import {
-  efficiencyGrants, efficiencySnapshots,
+  efficiencyGrants,
+  efficiencySnapshots,
+  efficiencyKey,
   efficiencyRequests,
 } from "./usage/codexEfficiency.ts";
 import {
@@ -4380,50 +4382,56 @@ const layerWsRpc = (
             Effect.gen(function* () {
               const settings = yield* serverSettings.getSettings.pipe(
                 Effect.mapError(
-                  () => new UsageReadError({ reason: "scanFailed", detail: "Could not read settings." }),
+                  () =>
+                    new UsageReadError({
+                      reason: "scanFailed",
+                      detail: "Could not read settings.",
+                    }),
                 ),
               );
               const grants = efficiencyGrants(settings.providerInstances);
-              const snapshot = efficiencySnapshots.get(JSON.stringify([config.stateDir, grants]));
+              const snapshot = efficiencySnapshots.get(efficiencyKey(config.stateDir, grants));
               if (snapshot) return snapshot;
-              return yield* Effect.fail(new UsageReadError({reason:"scanFailed", detail:"Preparing usage estimates."}));
-            }),
-          [WS_METHODS.serverGetRequestOutcomes]: (_input) =>
-            Effect.gen(function* () {
-              const settings = yield* serverSettings.getSettings;
-              const key = JSON.stringify([
-                config.stateDir,
-                efficiencyGrants(settings.providerInstances),
-              ]);
-              const runs = yield* readUserRuns(Date.now()).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
+              return yield* Effect.fail(
+                new UsageReadError({ reason: "scanFailed", detail: "Preparing usage estimates." }),
               );
-              const verdicts = yield* Effect.tryPromise(() => readVerdicts(config.stateDir));
+            }),
+          [WS_METHODS.serverGetRequestOutcomes]: Effect.fn("ws.getRequestOutcomes")(
+            function* (_input) {
+              const settings = yield* serverSettings.getSettings;
+              const grants = efficiencyGrants(settings.providerInstances);
               return computeRequestOutcomes({
-                runs,
-                requests: efficiencyRequests.get(key) ?? [],
-                verdicts,
+                runs: yield* readUserRuns(),
+                requests: efficiencyRequests.get(efficiencyKey(config.stateDir, grants)) ?? [],
+                verdicts: yield* readVerdicts(config.stateDir),
               });
-            }).pipe(
+            },
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(FileSystem.FileSystem, limitHistoryFileSystem),
+            Effect.provideService(Path.Path, limitHistoryPath),
+            Effect.mapError(
+              (cause) =>
+                new UsageReadError({
+                  reason: "scanFailed",
+                  detail: "Could not read request outcomes.",
+                  cause,
+                }),
+            ),
+          ),
+          [WS_METHODS.serverSetRequestVerdict]: (input) =>
+            writeVerdict(config.stateDir, input.runId, input.verdict).pipe(
+              Effect.provideService(FileSystem.FileSystem, limitHistoryFileSystem),
+              Effect.provideService(Path.Path, limitHistoryPath),
               Effect.mapError(
                 (cause) =>
                   new UsageReadError({
                     reason: "scanFailed",
-                    detail: "Could not read request outcomes.",
+                    detail: "Could not save the rating.",
                     cause,
                   }),
               ),
+              Effect.as({}),
             ),
-          [WS_METHODS.serverSetRequestVerdict]: (input) =>
-            Effect.tryPromise({
-              try: () => writeVerdict(config.stateDir, input.runId, input.verdict),
-              catch: (cause) =>
-                new UsageReadError({
-                  reason: "scanFailed",
-                  detail: "Could not save the rating.",
-                  cause,
-                }),
-            }).pipe(Effect.as({})),
           [WS_METHODS.serverGetUsageLimitSamples]: (_input) =>
             readLimitSamples(
               limitHistoryPath.join(config.stateDir, "usage-limit-history.jsonl"),

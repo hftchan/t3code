@@ -1,15 +1,17 @@
-import * as Fs from "node:fs/promises";
-import * as Path from "node:path";
-
-import type {
-  RequestOutcome,
-  RequestOutcomeEntry,
-  RequestOutcomeGroup,
-  RequestOutcomes,
-  RequestPurpose,
+import {
+  type RequestOutcome,
+  type RequestOutcomeEntry,
+  type RequestOutcomeGroup,
+  type RequestOutcomes,
+  type RequestPurpose,
   RequestVerdict,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { EfficiencyRequest } from "./codexEfficiency.ts";
@@ -71,9 +73,9 @@ export function classifyPurpose(text: string): RequestPurpose | null {
 }
 
 const CORRECTION =
-  /^\s*(\?+|no\b(?! (problem|worries))|nope\b|wrong\b|what do you mean|i (meant|said|asked|told you)|that'?s (not|wrong)|not what|you (didn'?t|did not|forgot|missed|broke|ignored))|\b(try (it |that |this )?again|do it again|keep trying|redo|still (not|isn'?t|doesn'?t|does not|broken|fail\w*|wrong|the same)|(doesn|dodesn|didn|isn|won)'?t wor\w*|does not work|not working|same (error|issue|problem)|verify (it |this )?properly)\b/;
+  /^\s*(\?+|no\b(?! (problem|worries))|nope\b|wrong\b|what do you mean|i (meant|said|asked|told you)|that'?s (not|wrong)|not what|you (didn'?t|did not|forgot|missed|broke|ignored))|\b(try (it |that |this )?again|do it again|keep trying|redo|still (not|isn'?t|doesn'?t|does not|broken|fail\w*|wrong|the same)|(do\w{0,2}sn|didn|isn|won)'?t wor?\w*|can'?t (press|open|see|load|click|connect|find|use) (it|this|that|anything|try)|again and again|try an?\w* (other )?way|does not work|not working|same (error|issue|problem)|verify (it |this )?properly)\b/;
 const APPROVAL =
-  /^\s*(yes|yep|yeah|yup|sure|surue|ok(ay)?|thanks?|thank you|ty|perfect|great|nice|good|awesome|cool|excellent|amazing|love it|looks good|lgtm|go ahead|please do|do it|sounds good)\b(?! ?(but|however)\b)|\b(it works|works (now|great|well)|pretty good|well done|good job)\b/;
+  /^\s*(yes|yep|yeah|yup|sure|ok(ay)?|thanks?|thank you|ty|perfect|great|nice|good|awesome|cool|excellent|amazing|love it|looks good|lgtm|go ahead|please do|do it|sounds good)\b(?! ?(but|however)\b)|\b(it works|works (now|great|well)|pretty good|well done|good job)\b/;
 
 export function classifyFollowUp(text: string): "correction" | "approval" | "neutral" {
   const lower = text.toLowerCase().replaceAll("’", "'");
@@ -210,9 +212,9 @@ function effortOf(selection: string | null): string | null {
   return null;
 }
 
-export const readUserRuns = Effect.fn("requestOutcomes.readUserRuns")(function* (nowMs: number) {
+export const readUserRuns = Effect.fn("requestOutcomes.readUserRuns")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const since = new Date(nowMs - OUTCOME_DAYS * 24 * 3.6e6).toISOString();
+  const since = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: OUTCOME_DAYS }));
   const rows = yield* sql<{
     readonly runId: string;
     readonly threadId: string;
@@ -240,46 +242,40 @@ export const readUserRuns = Effect.fn("requestOutcomes.readUserRuns")(function* 
       AND m.role = 'user'
       AND json_extract(m.payload_json, '$.createdBy') = 'user'
   `;
-  return rows.map(
-    ({ selection, model, text, ...row }): UserRun => ({
-      ...row,
-      model: model ?? "unknown",
-      effort: effortOf(selection),
-      text: text ?? "",
-    }),
-  );
+  return rows.map(({ selection, model, text, ...row }): UserRun => ({
+    ...row,
+    model: model ?? "unknown",
+    effort: effortOf(selection),
+    text: text ?? "",
+  }));
 });
 
-const verdictFile = (stateDir: string) => Path.join(stateDir, "request-verdicts.json");
+const Verdicts = Schema.fromJsonString(Schema.Record(Schema.String, RequestVerdict));
+const decodeVerdicts = Schema.decodeUnknownEffect(Verdicts);
+const encodeVerdicts = Schema.encodeEffect(Verdicts);
+const verdictLock = Semaphore.makeUnsafe(1);
 
-export async function readVerdicts(stateDir: string): Promise<Record<string, RequestVerdict>> {
-  const text = await Fs.readFile(verdictFile(stateDir), "utf8").catch((cause: unknown) => {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return "{}";
-    throw cause;
-  });
-  const out: Record<string, RequestVerdict> = {};
-  for (const [runId, value] of Object.entries(JSON.parse(text) as Record<string, unknown>)) {
-    if (value === "good" || value === "bad") out[runId] = value;
-  }
-  return out;
-}
+const verdictFile = Effect.fn("requestOutcomes.verdictFile")(function* (stateDir: string) {
+  return (yield* Path.Path).join(stateDir, "request-verdicts.json");
+});
 
-let pendingWrite: Promise<void> = Promise.resolve();
+export const readVerdicts = Effect.fn("requestOutcomes.readVerdicts")(function* (stateDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const file = yield* verdictFile(stateDir);
+  if (!(yield* fs.exists(file))) return {};
+  return yield* decodeVerdicts(yield* fs.readFileString(file));
+});
 
-/** Writes run one at a time so two quick ratings cannot drop each other. */
-export function writeVerdict(
+/** Locked so two quick ratings cannot drop each other. */
+export const writeVerdict = Effect.fn("requestOutcomes.writeVerdict")(function* (
   stateDir: string,
   runId: string,
   verdict: RequestVerdict | null,
-): Promise<void> {
-  const write = pendingWrite.then(async () => {
-    const verdicts = await readVerdicts(stateDir);
-    if (verdict === null) delete verdicts[runId];
-    else verdicts[runId] = verdict;
-    const file = verdictFile(stateDir);
-    await Fs.writeFile(`${file}.tmp`, JSON.stringify(verdicts), { mode: 0o600 });
-    await Fs.rename(`${file}.tmp`, file);
-  });
-  pendingWrite = write.catch(() => {});
-  return write;
-}
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const file = yield* verdictFile(stateDir);
+  const { [runId]: _previous, ...others } = yield* readVerdicts(stateDir);
+  const next = verdict === null ? others : { ...others, [runId]: verdict };
+  yield* fs.writeFileString(`${file}.tmp`, yield* encodeVerdicts(next), { mode: 0o600 });
+  yield* fs.rename(`${file}.tmp`, file);
+}, verdictLock.withPermits(1));

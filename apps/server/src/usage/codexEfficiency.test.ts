@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   antigravityEffort,
   antigravityWindow,
@@ -28,19 +28,31 @@ describe("computeEfficiency", () => {
   it("attributes percent ticks to the costlier-per-percent group, per window", () => {
     const requests: EfficiencyRequest[] = [];
     const weekly = [{ timeMs: 0, usedPercent: 0, resetsAt: "r" }];
-    for (let i = 1; i <= 12; i++) {
+    for (let i = 1; i <= 48; i++) {
       requests.push(req(i * H - 10, i % 2 ? "high" : "low", i % 2 ? 1 : 4));
       weekly.push({ timeMs: i * H, usedPercent: i, resetsAt: "r" });
     }
     requests.push(req(5, "high", 1, "claude"));
-    const out = computeEfficiency({ requests, weekly: { codex: weekly }, nowMs: 13 * H });
+    const out = computeEfficiency({ requests, weekly: { codex: weekly }, nowMs: 49 * H });
     const high = out.groups.find((g) => g.window === "codex" && g.effort === "high")!;
     const low = out.groups.find((g) => g.window === "codex" && g.effort === "low")!;
     expect(high.usdPerPct).toBeCloseTo(1, 1);
     expect(low.usdPerPct).toBeCloseTo(4, 1);
     expect(low.subsidyVsLowest).toBeCloseTo(4, 0);
-    expect(out.windows.find((w) => w.id === "codex")?.usedPercent).toBe(12);
+    expect(out.windows.find((w) => w.id === "codex")?.usedPercent).toBe(48);
     expect(out.groups.find((g) => g.window === "claude")?.usdPerPct).toBeNull();
+  });
+
+  it("withholds confidence when the meter also rises without local usage", () => {
+    const requests: EfficiencyRequest[] = [];
+    const weekly = [{ timeMs: 0, usedPercent: 0, resetsAt: "r" }];
+    for (let i = 1; i <= 60; i++) {
+      if (i % 3 !== 0) requests.push(req(i * H - 10, "high", 1));
+      weekly.push({ timeMs: i * H, usedPercent: i, resetsAt: "r" });
+    }
+    const out = computeEfficiency({ requests, weekly: { codex: weekly }, nowMs: 61 * H });
+    expect(out.windows.find((w) => w.id === "codex")?.unexplainedShare).toBeCloseTo(1 / 3, 1);
+    expect(out.groups[0]).toMatchObject({ confident: false, subsidyVsLowest: null });
   });
 
   it("leaves unpriced groups unfitted", () => {
@@ -64,17 +76,25 @@ describe("computeEfficiency", () => {
 });
 
 it("excludes unmatched movement and clears pending cost at resets", () => {
-  const weekly = [0,1,2,3,4,5].map(i => ({timeMs:i*H, usedPercent:[0,5,5,0,1,2][i]!, resetsAt:i<3?"old":"new"}));
-  const requests = [req(1.5*H,"low",100),req(3.5*H,"low",2),req(4.5*H,"low",2)];
-  const out=computeEfficiency({requests,weekly:{codex:weekly},nowMs:6*H});
+  const weekly = [0, 1, 2, 3, 4, 5].map((i) => ({
+    timeMs: i * H,
+    usedPercent: [0, 5, 5, 0, 1, 2][i]!,
+    resetsAt: i < 3 ? "old" : "new",
+  }));
+  const requests = [req(1.5 * H, "low", 100), req(3.5 * H, "low", 2), req(4.5 * H, "low", 2)];
+  const out = computeEfficiency({ requests, weekly: { codex: weekly }, nowMs: 6 * H });
   expect(out.windows[0]?.usdPerPct).toBe(2);
   expect(out.windows[0]?.pooledTicks).toBe(2);
 });
 
 it("does not infer separate rates from inseparable effort levels", () => {
-  const weekly = [0,1,2].map(i => ({timeMs:i*H, usedPercent:i, resetsAt:new Date(10*H+i*1000).toISOString()}));
-  const requests = [1,2].flatMap(i=>[req(i*H,"low",1),req(i*H,"high",2)]);
-  const out=computeEfficiency({requests,weekly:{codex:weekly},nowMs:3*H});
+  const weekly = [0, 1, 2].map((i) => ({
+    timeMs: i * H,
+    usedPercent: i,
+    resetsAt: new Date(10 * H + i * 1000).toISOString(),
+  }));
+  const requests = [1, 2].flatMap((i) => [req(i * H, "low", 1), req(i * H, "high", 2)]);
+  const out = computeEfficiency({ requests, weekly: { codex: weekly }, nowMs: 3 * H });
   expect(out.windows[0]?.usdPerPct).toBe(3);
-  expect(out.groups.every(g=>g.usdPerPct===null)).toBe(true);
+  expect(out.groups.every((g) => g.usdPerPct === null)).toBe(true);
 });

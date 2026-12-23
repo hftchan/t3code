@@ -101,9 +101,7 @@ export const readSummaryWithPeers = Effect.fn("UsagePeers.readSummaryWithPeers")
   const [local, remotes] = yield* Effect.all(
     [
       usage.readSummary(window),
-      Effect.promise(() =>
-        Promise.all(peerConfig.peers.map((peer) => fetchPeer(peer, window))),
-      ),
+      Effect.promise(() => Promise.all(peerConfig.peers.map((peer) => fetchPeer(peer, window)))),
     ],
     { concurrency: 2 },
   );

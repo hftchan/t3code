@@ -142,7 +142,11 @@ function fitWindow(
     beta: new Map(
       keys.map((key, k) => [
         key,
-        pooled.filter((row) => row.x[k]! > 0).length >= 2 && pooled.some(row => row.x[k]! > 0 && row.x.filter(v => v > 0).length === 1) && beta[k]! > 0 ? beta[k]! : null,
+        pooled.filter((row) => row.x[k]! > 0).length >= 2 &&
+        pooled.some((row) => row.x[k]! > 0 && row.x.filter((v) => v > 0).length === 1) &&
+        beta[k]! > 0
+          ? beta[k]!
+          : null,
       ]),
     ),
   };
@@ -159,9 +163,14 @@ export function computeEfficiency(input: {
 
   for (const [windowId, label] of Object.entries(EFFICIENCY_WINDOWS)) {
     const requests = input.requests
-      .filter((r) => r.window === windowId && r.timeMs >= input.nowMs - LOOKBACK_MS && r.timeMs <= input.nowMs)
+      .filter(
+        (r) =>
+          r.window === windowId && r.timeMs >= input.nowMs - LOOKBACK_MS && r.timeMs <= input.nowMs,
+      )
       .sort((a, b) => a.timeMs - b.timeMs);
-    const weekly = [...(input.weekly[windowId] ?? [])].filter(s => s.timeMs >= input.nowMs - LOOKBACK_MS && s.timeMs <= input.nowMs).sort((a, b) => a.timeMs - b.timeMs);
+    const weekly = [...(input.weekly[windowId] ?? [])]
+      .filter((s) => s.timeMs >= input.nowMs - LOOKBACK_MS && s.timeMs <= input.nowMs)
+      .sort((a, b) => a.timeMs - b.timeMs);
     if (requests.length === 0 && weekly.length === 0) continue;
     weeklySamples += weekly.length;
     const fit = fitWindow(requests, weekly);
@@ -244,7 +253,18 @@ export function computeEfficiency(input: {
           avgPctPerRequest !== null && avgPctPerRequest > 0 && remaining !== null
             ? Math.floor(remaining / avgPctPerRequest)
             : null,
-        confident: attributable && fit.ticks >= 10 && g.n >= 20 && requests.filter(r => r.model === g.model && r.effort === g.effort && r.timeMs > (weekly[0]?.timeMs ?? Infinity) && r.timeMs <= (latest?.timeMs ?? 0)).length >= 20 && pctPerUsd !== null,
+        confident:
+          attributable &&
+          fit.ticks >= 10 &&
+          g.n >= 20 &&
+          requests.filter(
+            (r) =>
+              r.model === g.model &&
+              r.effort === g.effort &&
+              r.timeMs > (weekly[0]?.timeMs ?? Infinity) &&
+              r.timeMs <= (latest?.timeMs ?? 0),
+          ).length >= 20 &&
+          pctPerUsd !== null,
       };
     });
     // A thin row can fit any rate, so only trusted rows may set or be compared with the baseline.
@@ -253,7 +273,8 @@ export function computeEfficiency(input: {
     groups.push(
       ...draft.map((g) => ({
         ...g,
-        subsidyVsLowest: g.confident && g.usdPerPct !== null && baseline !== null ? g.usdPerPct / baseline : null,
+        subsidyVsLowest:
+          g.confident && g.usdPerPct !== null && baseline !== null ? g.usdPerPct / baseline : null,
       })),
     );
 
@@ -273,13 +294,15 @@ export function computeEfficiency(input: {
         resetsAt: latest.resetsAt,
         hoursToReset: Number.isNaN(resetMs) ? null : Math.max(0, (resetMs - input.nowMs) / 3.6e6),
         burnPercentPerHour: burn,
-        hoursToExhaust:
-          burn !== null && burn > 0 && remaining !== null ? remaining / burn : null,
+        hoursToExhaust: burn !== null && burn > 0 && remaining !== null ? remaining / burn : null,
         pooledTicks: fit.ticks,
         unexplainedShare,
-        usdPerPct: fit.pooledPercent > 0 && fit.pooledCost > 0 ? fit.pooledCost / fit.pooledPercent : null,
+        usdPerPct:
+          fit.pooledPercent > 0 && fit.pooledCost > 0 ? fit.pooledCost / fit.pooledPercent : null,
         tokensPerPct:
-          fit.pooledPercent > 0 && fit.pooledTokens > 0 ? fit.pooledTokens / fit.pooledPercent : null,
+          fit.pooledPercent > 0 && fit.pooledTokens > 0
+            ? fit.pooledTokens / fit.pooledPercent
+            : null,
       });
     }
   }
@@ -476,28 +499,45 @@ export async function readLocalEfficiencyInputs(stateDir: string, nowMs: number,
     .catch(() => null);
   const sinceMs = nowMs - LOOKBACK_MS;
   const [codex, claude, weekly] = await Promise.all([
-    grants.includes("codex") ? readCodexRequests(rates, sinceMs) : [],
+    grants.includes("codex") ? readCodexRequests(rates, sinceMs) : ([] as EfficiencyRequest[]),
     grants.includes("claudeAgent") ? readClaudeRequests(rates, sinceMs) : [],
     readWeekly(stateDir),
   ]);
   for (const id of Object.keys(weekly)) {
-    if (!grants.includes(id.startsWith("agy-") ? "antigravity" : id === "claude" ? "claudeAgent" : id)) delete weekly[id];
+    if (
+      !grants.includes(id.startsWith("agy-") ? "antigravity" : id === "claude" ? "claudeAgent" : id)
+    )
+      delete weekly[id];
   }
   if (grants.includes("codex")) {
     const file = Path.join(stateDir, "codex-request-metrics-v1.json");
-    const prior: EfficiencyRequest[] = await Fs.readFile(file, "utf8").then(JSON.parse).catch(() => []);
-    const key = (v: EfficiencyRequest) => JSON.stringify([v.timeMs,v.model,v.inputTokens,v.outputTokens]);
+    const prior: EfficiencyRequest[] = await Fs.readFile(file, "utf8")
+      .then(JSON.parse)
+      .catch(() => []);
+    const key = (v: EfficiencyRequest) =>
+      JSON.stringify([v.timeMs, v.model, v.inputTokens, v.outputTokens]);
     const current = new Set(codex.map(key));
     for (const v of prior) if (v.timeMs >= sinceMs && !current.has(key(v))) codex.push(v);
-    await Fs.writeFile(file + ".tmp", JSON.stringify(codex.filter(v => v.timeMs >= sinceMs)), {mode: 0o600});
+    await Fs.writeFile(file + ".tmp", JSON.stringify(codex.filter((v) => v.timeMs >= sinceMs)), {
+      mode: 0o600,
+    });
     await Fs.rename(file + ".tmp", file);
   }
   return { requests: [...codex, ...claude], weekly };
 }
 
+/** Identifies the state folder and signed-in providers that a stored estimate belongs to. */
+export const efficiencyKey = (stateDir: string, grants: ReadonlyArray<string>) =>
+  JSON.stringify([stateDir, grants]);
+
 export const efficiencySnapshots = new Map<string, CodexEfficiency>();
 /** Requests behind the snapshot with the same key; request outcomes take their cost from here. */
 export const efficiencyRequests = new Map<string, ReadonlyArray<EfficiencyRequest>>();
-export function efficiencyGrants(instances: Record<string, {driver: string; enabled?: boolean; usageAccess?: string}>) {
-  return Object.values(instances).filter(v => v.enabled && v.usageAccess === "allowed").map(v => v.driver).sort();
+export function efficiencyGrants(
+  instances: Record<string, { driver: string; enabled?: boolean; usageAccess?: string }>,
+) {
+  return Object.values(instances)
+    .filter((v) => v.enabled && v.usageAccess === "allowed")
+    .map((v) => v.driver)
+    .sort();
 }

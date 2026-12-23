@@ -33,9 +33,9 @@ function GroupTable({
           <tr>
             <th className="py-1 pr-3 font-normal">{heading}</th>
             <th className="pr-3 font-normal">{gt`Requests`}</th>
-            <th className="pr-3 font-normal">{gt`Worked`}</th>
+            <th className="pr-3 font-normal">{gt`Not asked again`}</th>
             <th className="pr-3 font-normal">{gt`API cost`}</th>
-            <th className="font-normal">{gt`Cost per success`}</th>
+            <th className="font-normal">{gt`Cost per request that held`}</th>
           </tr>
         </thead>
         <tbody>
@@ -45,15 +45,15 @@ function GroupTable({
               <td className="pr-3">{group.requests}</td>
               <td className="pr-3">
                 {group.judged === 0
-                  ? "—"
+                  ? "-"
                   : `${Math.round((100 * group.succeeded) / group.judged)}% (${group.succeeded}/${group.judged})`}
               </td>
               <td className="pr-3">
-                {group.costedRequests === 0 ? "—" : formatUsd(group.costUsd, locale)}
+                {group.costedRequests === 0 ? "-" : formatUsd(group.costUsd, locale)}
               </td>
               <td>
                 {group.costPerSuccessUsd === null
-                  ? "—"
+                  ? "-"
                   : formatUsd(group.costPerSuccessUsd, locale)}
               </td>
             </tr>
@@ -105,11 +105,11 @@ export function RequestOutcomesPanel({
   return (
     <details className="space-y-2">
       <summary className="cursor-pointer text-sm font-medium text-foreground">
-        {gt`What requests were for and whether they worked`}
+        {gt`What requests were for and whether you had to ask again`}
         {label === null ? "" : ` · ${label}`}
       </summary>
       <p className="text-xs text-muted-foreground">
-        {gt`Messages you sent in the last ${{ days: data.sinceDays }} days. Purpose and result are guessed from wording: your next message shows whether you moved on or had to ask again. Your rating replaces the guess.`}
+        {gt`Messages you sent in the last ${{ days: data.sinceDays }} days. Purpose and result are guessed from wording: moving on counts as success, so real satisfaction may be lower. Your rating replaces the guess.`}
       </p>
       <GroupTable heading={gt`Model · effort`} groups={data.byModel} labelOf={(key) => key} />
       <GroupTable

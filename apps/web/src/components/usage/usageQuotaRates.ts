@@ -645,7 +645,9 @@ export function mergeCodexEfficiency(
       return {
         ...g,
         subsidyVsLowest:
-          g.confident && g.usdPerPct !== null && baseline !== undefined ? g.usdPerPct / baseline : null,
+          g.confident && g.usdPerPct !== null && baseline !== undefined
+            ? g.usdPerPct / baseline
+            : null,
       };
     })
     .toSorted((a, b) => b.requests - a.requests);
