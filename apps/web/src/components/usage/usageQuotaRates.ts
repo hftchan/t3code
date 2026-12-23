@@ -564,8 +564,13 @@ export function mergeCodexEfficiency(
       list.map((w) => [w.burnPercentPerHour, Math.max(1, w.pooledTicks)] as const),
     );
     const remaining = Math.max(0, 100 - freshest.usedPercent);
+    // Warn if any machine saw a rise it could not explain, not only the freshest one.
+    const unexplainedShares = list.flatMap((w) =>
+      typeof w.unexplainedShare === "number" ? [w.unexplainedShare] : [],
+    );
     return {
       ...freshest,
+      ...(unexplainedShares.length > 0 ? { unexplainedShare: Math.max(...unexplainedShares) } : {}),
       pooledTicks: Math.max(...list.map((w) => w.pooledTicks)),
       usdPerPct,
       tokensPerPct,
