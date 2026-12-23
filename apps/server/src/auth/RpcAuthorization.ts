@@ -141,6 +141,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetCodexEfficiency]: AuthDiagnosticsReadScope,
+  // Outcomes quote the user's messages, so they need thread scope.
+  [WS_METHODS.serverGetRequestOutcomes]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverSetRequestVerdict]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverGetUsageLimitSamples]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,

@@ -444,6 +444,8 @@ import {
 } from "./providerUsageLimits.ts";
 import {
   CodexEfficiency,
+  RequestOutcomes,
+  RequestVerdictInput,
   UsagePricing,
   UsageLimitSamples,
   UsageReadError,
@@ -702,6 +704,8 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverGetCodexEfficiency: "server.getCodexEfficiency",
+  serverGetRequestOutcomes: "server.getRequestOutcomes",
+  serverSetRequestVerdict: "server.setRequestVerdict",
   serverGetUsageLimitSamples: "server.getUsageLimitSamples",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1349,6 +1353,18 @@ const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
 const WsServerGetCodexEfficiencyRpc = Rpc.make(WS_METHODS.serverGetCodexEfficiency, {
   payload: Schema.Struct({}),
   success: CodexEfficiency,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsServerGetRequestOutcomesRpc = Rpc.make(WS_METHODS.serverGetRequestOutcomes, {
+  payload: Schema.Struct({}),
+  success: RequestOutcomes,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsServerSetRequestVerdictRpc = Rpc.make(WS_METHODS.serverSetRequestVerdict, {
+  payload: RequestVerdictInput,
+  success: Schema.Struct({}),
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
 });
 
@@ -2856,6 +2872,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerGetCodexEfficiencyRpc,
+  WsServerGetRequestOutcomesRpc,
+  WsServerSetRequestVerdictRpc,
   WsServerGetUsageLimitSamplesRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

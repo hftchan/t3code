@@ -182,6 +182,8 @@ export const UsageSummary = Schema.Struct({
   modelFilter: Schema.optional(UsageModelFilter),
   /** Absent from servers that read every provider without asking. */
   accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
+  /** Labels of linked machines that did not answer, so their usage is missing from this summary. */
+  missingPeers: Schema.optional(Schema.Array(Schema.String)),
   /** Content digest of this summary's bucket payload for conditional `ifRevision` re-reads. */
   revision: Schema.optional(TrimmedNonEmptyString),
   /** True when `ifRevision` matched `revision`; `buckets` is empty and the caller reuses cached buckets. */
@@ -209,12 +211,15 @@ export const CodexEfficiencyGroup = Schema.Struct({
   requests: NonNegativeInt,
   avgInputTokens: NonNegativeInt,
   avgOutputTokens: NonNegativeInt,
+  /** Parts of `avgInputTokens`; absent from older servers. */
+  avgCachedInputTokens: Schema.optional(NonNegativeInt),
+  avgCacheWriteTokens: Schema.optional(NonNegativeInt),
   avgCostUsd: Schema.NullOr(Schema.Number),
   pctPerUsd: Schema.NullOr(Schema.Number),
   usdPerPct: Schema.NullOr(Schema.Number),
   avgPctPerRequest: Schema.NullOr(Schema.Number),
   requestsLeft: Schema.NullOr(Schema.Number),
-  /** API dollars one weekly percent buys, relative to the least-subsidised fitted row in the same window (1 = baseline). */
+  /** API dollars one weekly percent buys, relative to the least-subsidised confident row in the same window (1 = baseline). */
   subsidyVsLowest: Schema.NullOr(Schema.Number),
   confident: Schema.Boolean,
 });
@@ -229,6 +234,11 @@ export const CodexEfficiencyWindow = Schema.Struct({
   burnPercentPerHour: Schema.NullOr(Schema.Number),
   hoursToExhaust: Schema.NullOr(Schema.Number),
   pooledTicks: NonNegativeInt,
+  /**
+   * Share (0 to 1) of the percent rise seen while this server recorded no priced usage, so another
+   * machine or app spent it. Rows are not confident when it is high. Absent from older servers.
+   */
+  unexplainedShare: Schema.optional(Schema.NullOr(Schema.Number)),
   /** Whole-window observed API dollars and tokens per 1% (over pooled ticks), all models together. */
   usdPerPct: Schema.NullOr(Schema.Number),
   tokensPerPct: Schema.NullOr(Schema.Number),
@@ -245,6 +255,83 @@ export const CodexEfficiency = Schema.Struct({
   }),
 });
 export type CodexEfficiency = typeof CodexEfficiency.Type;
+
+export const RequestPurpose = Schema.Literals([
+  "fix",
+  "build",
+  "review",
+  "operate",
+  "research",
+  "other",
+]);
+export type RequestPurpose = typeof RequestPurpose.Type;
+
+/**
+ * `accepted`: rated good, or the next message approved it. `movedOn`: the next message asked for
+ * something else. `reprompted`: rated bad, or the next message corrected or repeated the request.
+ * `pending`: no later message yet.
+ */
+export const RequestOutcome = Schema.Literals([
+  "accepted",
+  "movedOn",
+  "reprompted",
+  "failed",
+  "interrupted",
+  "pending",
+]);
+export type RequestOutcome = typeof RequestOutcome.Type;
+
+export const RequestVerdict = Schema.Literals(["good", "bad"]);
+export type RequestVerdict = typeof RequestVerdict.Type;
+
+/** One message the user sent and what became of it. */
+export const RequestOutcomeEntry = Schema.Struct({
+  runId: TrimmedNonEmptyString,
+  threadId: TrimmedNonEmptyString,
+  requestedAt: Schema.String,
+  /** Start of the user's message. */
+  excerpt: Schema.String,
+  provider: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  purpose: RequestPurpose,
+  outcome: RequestOutcome,
+  /** The user's own rating; it replaces the inferred outcome. */
+  verdict: Schema.NullOr(RequestVerdict),
+  /** Null when no usage record could be matched to the run. */
+  costUsd: Schema.NullOr(Schema.Number),
+});
+export type RequestOutcomeEntry = typeof RequestOutcomeEntry.Type;
+
+export const RequestOutcomeGroup = Schema.Struct({
+  key: Schema.String,
+  requests: NonNegativeInt,
+  /** Requests with a known result; interrupted and pending ones are left out. */
+  judged: NonNegativeInt,
+  succeeded: NonNegativeInt,
+  /** Requests whose cost is known, and that cost. */
+  costedRequests: NonNegativeInt,
+  costUsd: Schema.Number,
+  /** Cost of every judged request with a known cost, divided by how many of those succeeded. */
+  costPerSuccessUsd: Schema.NullOr(Schema.Number),
+});
+export type RequestOutcomeGroup = typeof RequestOutcomeGroup.Type;
+
+export const RequestOutcomes = Schema.Struct({
+  sinceDays: NonNegativeInt,
+  byModel: Schema.Array(RequestOutcomeGroup),
+  byPurpose: Schema.Array(RequestOutcomeGroup),
+  /** Newest first, capped. */
+  recent: ForwardCompatibleArray(RequestOutcomeEntry),
+});
+export type RequestOutcomes = typeof RequestOutcomes.Type;
+
+export const RequestVerdictInput = Schema.Struct({
+  runId: TrimmedNonEmptyString,
+  /** Null clears the rating. */
+  verdict: Schema.NullOr(RequestVerdict),
+});
+export type RequestVerdictInput = typeof RequestVerdictInput.Type;
 
 /** One reading of a limit window, trimmed for transport: epoch milliseconds, percent used, reset time. */
 export const UsageLimitSample = Schema.Struct({

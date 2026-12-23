@@ -36,6 +36,9 @@ export function CodexEfficiencyPanel({ data }: { readonly data: CodexEfficiency 
             {gt`resets in`} {hoursLabel(w.hoursToReset)} · {gt`burn`} {num(w.burnPercentPerHour, 2)}
             %/h (24h) · {gt`at this pace, runs out in`} {hoursLabel(w.hoursToExhaust)}
             {willRunOut ? ` — ${gt`before reset`}` : ""}
+            {w.unexplainedShare !== undefined && w.unexplainedShare !== null && w.unexplainedShare >= 0.2
+              ? ` · ${gt`${{ percent: Math.round(w.unexplainedShare * 100) }}% of the rise came from usage this machine did not record, so its per-model rates are not reliable`}`
+              : ""}
           </p>
         );
       })}
@@ -46,6 +49,7 @@ export function CodexEfficiencyPanel({ data }: { readonly data: CodexEfficiency 
               <th className="py-1 pr-3 font-normal">{gt`Model · effort`}</th>
               <th className="pr-3 font-normal">{gt`Reqs`}</th>
               <th className="pr-3 font-normal">{gt`Avg in/out tok`}</th>
+              <th className="pr-3 font-normal">{gt`Cache read/write`}</th>
               <th className="pr-3 font-normal">{gt`API $/req`}</th>
               <th className="pr-3 font-normal">{gt`% per req`}</th>
               <th className="pr-3 font-normal">{gt`API $ per 1%`}</th>
@@ -67,6 +71,11 @@ export function CodexEfficiencyPanel({ data }: { readonly data: CodexEfficiency 
                   {g.avgInputTokens.toLocaleString(locale)} / {g.avgOutputTokens.toLocaleString(locale)}
                 </td>
                 <td className="pr-3">
+                  {g.avgCachedInputTokens === undefined || g.avgCacheWriteTokens === undefined
+                    ? "—"
+                    : `${g.avgCachedInputTokens.toLocaleString(locale)} / ${g.avgCacheWriteTokens.toLocaleString(locale)}`}
+                </td>
+                <td className="pr-3">
                   {g.avgCostUsd === null ? gt`unpriced` : formatUsd(g.avgCostUsd, locale)}
                 </td>
                 <td className="pr-3">{g.avgPctPerRequest === null ? "—" : num(g.avgPctPerRequest, 3) + "%"}</td>
@@ -83,7 +92,7 @@ export function CodexEfficiencyPanel({ data }: { readonly data: CodexEfficiency 
       <p className="text-xs text-muted-foreground">
         {gt`Fitted per weekly window from`} {data.windows.reduce((s, w) => s + w.pooledTicks, 0)}{" "}
         {gt`percent ticks over`} {data.samples.weeklySamples}{" "}
-        {gt`samples. Dimmed rows have too little data to trust. Relative value compares API dollars per quota point within one window.`}{" "}
+        {gt`samples. Dimmed rows are not reliable enough to compare. Relative value compares API dollars per quota point within one window.`}{" "}
         {data.samples.unpricedRequests > 0
           ? `${data.samples.unpricedRequests} ${gt`requests have no API price and are excluded.`}`
           : ""}

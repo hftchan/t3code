@@ -588,7 +588,16 @@ export function mergeCodexEfficiency(
       weightedAverage(list.map((g) => [g.avgOutputTokens, g.requests] as const)) ?? 0,
     );
     const avgCostUsd = weightedAverage(list.map((g) => [g.avgCostUsd, g.requests] as const));
-    const pctPerUsd = weightedAverage(list.map((g) => [g.pctPerUsd, g.requests] as const));
+    // One machine's untrusted fit must not dilute another's trusted one.
+    const trusted = list.filter((g) => g.confident);
+    const pctPerUsd = weightedAverage(
+      (trusted.length > 0 ? trusted : list).map((g) => [g.pctPerUsd, g.requests] as const),
+    );
+    const split = list.flatMap((g) =>
+      g.avgCachedInputTokens === undefined || g.avgCacheWriteTokens === undefined
+        ? []
+        : [{ cached: g.avgCachedInputTokens, written: g.avgCacheWriteTokens, n: g.requests }],
+    );
     const usdPerPct = pctPerUsd !== null && pctPerUsd > 0 ? 1 / pctPerUsd : null;
     const avgPctPerRequest =
       pctPerUsd !== null && avgCostUsd !== null ? pctPerUsd * avgCostUsd : null;
@@ -601,6 +610,16 @@ export function mergeCodexEfficiency(
       requests: totalRequests,
       avgInputTokens,
       avgOutputTokens,
+      ...(split.length > 0
+        ? {
+            avgCachedInputTokens: Math.round(
+              weightedAverage(split.map((g) => [g.cached, g.n] as const)) ?? 0,
+            ),
+            avgCacheWriteTokens: Math.round(
+              weightedAverage(split.map((g) => [g.written, g.n] as const)) ?? 0,
+            ),
+          }
+        : {}),
       avgCostUsd,
       pctPerUsd,
       usdPerPct,
@@ -610,13 +629,13 @@ export function mergeCodexEfficiency(
           ? Math.floor(remaining / avgPctPerRequest)
           : null,
       subsidyVsLowest: null,
-      confident: list.some((g) => g.confident),
+      confident: trusted.length > 0,
     };
   });
 
   const baselineByWindow = new Map<string, number>();
   for (const g of draftGroups) {
-    if (g.usdPerPct === null || !(g.usdPerPct > 0)) continue;
+    if (!g.confident || g.usdPerPct === null || !(g.usdPerPct > 0)) continue;
     const prev = baselineByWindow.get(g.window);
     if (prev === undefined || g.usdPerPct < prev) baselineByWindow.set(g.window, g.usdPerPct);
   }
@@ -626,7 +645,7 @@ export function mergeCodexEfficiency(
       return {
         ...g,
         subsidyVsLowest:
-          g.usdPerPct !== null && baseline !== undefined ? g.usdPerPct / baseline : null,
+          g.confident && g.usdPerPct !== null && baseline !== undefined ? g.usdPerPct / baseline : null,
       };
     })
     .toSorted((a, b) => b.requests - a.requests);

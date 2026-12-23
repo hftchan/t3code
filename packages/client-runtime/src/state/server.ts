@@ -1781,6 +1781,13 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshIntervalMs: 60_000,
       idleTtlMs: 0,
     }),
+    requestOutcomes: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:request-outcomes",
+      tag: WS_METHODS.serverGetRequestOutcomes,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 60_000,
+      idleTtlMs: 0,
+    }),
     usageLimitSamples: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-limit-samples",
       tag: WS_METHODS.serverGetUsageLimitSamples,
@@ -2159,6 +2166,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) =>
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
+    }),
+    setRequestVerdict: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-request-verdict",
+      tag: WS_METHODS.serverSetRequestVerdict,
     }),
     refreshUsageRates: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-usage-rates",

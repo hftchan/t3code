@@ -108,11 +108,16 @@ export const readSummaryWithPeers = Effect.fn("UsagePeers.readSummaryWithPeers")
     { concurrency: 2 },
   );
   const answered = remotes.filter((remote): remote is UsageSummary => remote !== null);
+  const missingPeers = peerConfig.peers.flatMap((peer, index) =>
+    remotes[index] === null ? [peer.label] : [],
+  );
+  const missing = missingPeers.length > 0 ? { missingPeers } : {};
   const merged: UsageSummary =
     answered.length === 0
-      ? local
+      ? { ...local, ...missing }
       : {
           ...local,
+          ...missing,
           buckets: [...local.buckets, ...answered.flatMap((remote) => remote.buckets)],
           sources: [...local.sources, ...answered.flatMap((remote) => remote.sources)],
         };

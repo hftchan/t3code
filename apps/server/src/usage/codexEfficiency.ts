@@ -24,6 +24,11 @@ export interface EfficiencyRequest {
   readonly count: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Parts of `inputTokens`; absent on entries saved before the split was recorded. */
+  readonly cachedInputTokens?: number;
+  readonly cacheWriteTokens?: number;
+  /** Provider session the request belongs to, for joining it to a T3 run. */
+  readonly sessionId?: string | null;
   /** Total API cost of the batch; null when the model has no price. */
   readonly costUsd: number | null;
 }
@@ -57,9 +62,14 @@ interface Fit {
   readonly pooledPercent: number;
   readonly pooledCost: number;
   readonly pooledTokens: number;
+  /** Percent that rose while this machine recorded no priced usage: another machine or app spent it. */
+  readonly unexplainedPercent: number;
 }
 
-/** Î”% between samples (one reset window) against priced cost, pooled until the integer percent ticks. */
+/** A tick is only usable when this machine caused it, so distrust rows past this unexplained share. */
+const MAX_UNEXPLAINED_SHARE = 0.2;
+
+/** Percent change between samples (one reset window) against priced cost, pooled until the percent ticks. */
 /** Providers jitter resetsAt by about a second between polls; treat those as one window. */
 function sameReset(a: string | null, b: string | null): boolean {
   if (a === b) return true;
@@ -76,6 +86,7 @@ function fitWindow(
   const pooled: Array<{ y: number; x: number[]; tokens: number }> = [];
   let acc = { y: 0, x: keys.map(() => 0), tokens: 0 };
   let cursor = 0;
+  let unexplainedPercent = 0;
   for (let i = 1; i < weekly.length; i++) {
     const a = weekly[i - 1]!;
     const b = weekly[i]!;
@@ -99,11 +110,12 @@ function fitWindow(
       tokens: acc.tokens + tokens,
     };
     if (acc.y > 0) {
-      if (acc.x.some(v => v > 0)) pooled.push(acc);
+      if (acc.x.some((v) => v > 0)) pooled.push(acc);
+      else unexplainedPercent += acc.y;
       acc = { y: 0, x: keys.map(() => 0), tokens: 0 };
     }
   }
-  // Non-negative least squares by coordinate descent: Î”% â‰ˆ Î£ cost_k Â· (% per $)_k.
+  // Non-negative least squares by coordinate descent: percent = sum of cost_k * (percent per $)_k.
   const beta = keys.map(() => 0);
   for (let iter = 0; iter < 2000; iter++) {
     let change = 0;
@@ -123,6 +135,7 @@ function fitWindow(
   }
   return {
     ticks: pooled.length,
+    unexplainedPercent,
     pooledPercent: pooled.reduce((sum, row) => sum + row.y, 0),
     pooledCost: pooled.reduce((sum, row) => sum + row.x.reduce((a, v) => a + v, 0), 0),
     pooledTokens: pooled.reduce((sum, row) => sum + row.tokens, 0),
@@ -152,6 +165,9 @@ export function computeEfficiency(input: {
     if (requests.length === 0 && weekly.length === 0) continue;
     weeklySamples += weekly.length;
     const fit = fitWindow(requests, weekly);
+    const totalPercent = fit.pooledPercent + fit.unexplainedPercent;
+    const unexplainedShare = totalPercent > 0 ? fit.unexplainedPercent / totalPercent : null;
+    const attributable = unexplainedShare !== null && unexplainedShare < MAX_UNEXPLAINED_SHARE;
     const latest = weekly.at(-1) ?? null;
     const remaining = latest === null ? null : Math.max(0, 100 - latest.usedPercent);
 
@@ -166,6 +182,9 @@ export function computeEfficiency(input: {
         input: number;
         output: number;
         cost: number;
+        splitN: number;
+        cached: number;
+        cacheWrite: number;
       }
     >();
     for (const r of requests) {
@@ -179,10 +198,18 @@ export function computeEfficiency(input: {
         input: 0,
         output: 0,
         cost: 0,
+        splitN: 0,
+        cached: 0,
+        cacheWrite: 0,
       };
       g.n += r.count;
       g.input += r.inputTokens;
       g.output += r.outputTokens;
+      if (r.cachedInputTokens !== undefined && r.cacheWriteTokens !== undefined) {
+        g.splitN += r.count;
+        g.cached += r.cachedInputTokens;
+        g.cacheWrite += r.cacheWriteTokens;
+      }
       if (r.costUsd !== null) {
         g.pricedN += r.count;
         g.cost += r.costUsd;
@@ -203,6 +230,12 @@ export function computeEfficiency(input: {
         requests: g.n,
         avgInputTokens: Math.round(g.input / g.n),
         avgOutputTokens: Math.round(g.output / g.n),
+        ...(g.splitN > 0
+          ? {
+              avgCachedInputTokens: Math.round(g.cached / g.splitN),
+              avgCacheWriteTokens: Math.round(g.cacheWrite / g.splitN),
+            }
+          : {}),
         avgCostUsd,
         pctPerUsd,
         usdPerPct: pctPerUsd !== null ? 1 / pctPerUsd : null,
@@ -211,15 +244,16 @@ export function computeEfficiency(input: {
           avgPctPerRequest !== null && avgPctPerRequest > 0 && remaining !== null
             ? Math.floor(remaining / avgPctPerRequest)
             : null,
-        confident: fit.ticks >= 10 && g.n >= 20 && requests.filter(r => r.model === g.model && r.effort === g.effort && r.timeMs > (weekly[0]?.timeMs ?? Infinity) && r.timeMs <= (latest?.timeMs ?? 0)).length >= 20 && pctPerUsd !== null,
+        confident: attributable && fit.ticks >= 10 && g.n >= 20 && requests.filter(r => r.model === g.model && r.effort === g.effort && r.timeMs > (weekly[0]?.timeMs ?? Infinity) && r.timeMs <= (latest?.timeMs ?? 0)).length >= 20 && pctPerUsd !== null,
       };
     });
-    const values = draft.flatMap((g) => (g.usdPerPct === null ? [] : [g.usdPerPct]));
+    // A thin row can fit any rate, so only trusted rows may set or be compared with the baseline.
+    const values = draft.flatMap((g) => (g.confident && g.usdPerPct !== null ? [g.usdPerPct] : []));
     const baseline = values.length > 0 ? Math.min(...values) : null;
     groups.push(
       ...draft.map((g) => ({
         ...g,
-        subsidyVsLowest: g.usdPerPct !== null && baseline !== null ? g.usdPerPct / baseline : null,
+        subsidyVsLowest: g.confident && g.usdPerPct !== null && baseline !== null ? g.usdPerPct / baseline : null,
       })),
     );
 
@@ -242,6 +276,7 @@ export function computeEfficiency(input: {
         hoursToExhaust:
           burn !== null && burn > 0 && remaining !== null ? remaining / burn : null,
         pooledTicks: fit.ticks,
+        unexplainedShare,
         usdPerPct: fit.pooledPercent > 0 && fit.pooledCost > 0 ? fit.pooledCost / fit.pooledPercent : null,
         tokensPerPct:
           fit.pooledPercent > 0 && fit.pooledTokens > 0 ? fit.pooledTokens / fit.pooledPercent : null,
@@ -282,6 +317,18 @@ async function listJsonl(root: string, sinceMs: number): Promise<string[]> {
   return out;
 }
 
+const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/;
+
+/**
+ * Codex names a rollout after its session; Claude names a transcript after its session, and keeps
+ * subagent transcripts in a folder named after the parent session.
+ */
+function sessionIdFromPath(file: string): string | null {
+  const subagents = file.lastIndexOf(`${Path.sep}subagents${Path.sep}`);
+  const owner = subagents === -1 ? file : file.slice(0, subagents);
+  return UUID.exec(Path.basename(owner))?.[0] ?? null;
+}
+
 async function readCodexRequests(rates: RateTable | null, sinceMs: number) {
   const requests: EfficiencyRequest[] = [];
   const seen = new Set<string>();
@@ -307,6 +354,9 @@ async function readCodexRequests(rates: RateTable | null, sinceMs: number) {
           count: 1,
           inputTokens: t.uncachedInputTokens + t.cachedInputTokens + t.cacheCreationTokens,
           outputTokens: t.outputTokens,
+          cachedInputTokens: t.cachedInputTokens,
+          cacheWriteTokens: t.cacheCreationTokens,
+          sessionId: sessionIdFromPath(file),
           costUsd: priced === null || priced.costSource === "unpriced" ? null : priced.costUsd,
         });
       }
@@ -336,6 +386,9 @@ async function readClaudeRequests(rates: RateTable | null, sinceMs: number) {
           count: 1,
           inputTokens: t.uncachedInputTokens + t.cachedInputTokens + t.cacheCreationTokens,
           outputTokens: t.outputTokens,
+          cachedInputTokens: t.cachedInputTokens,
+          cacheWriteTokens: t.cacheCreationTokens,
+          sessionId: sessionIdFromPath(file),
           costUsd: priced === null || priced.costSource === "unpriced" ? null : priced.costUsd,
         };
         if (record.dedupeKey === undefined || record.dedupeKey === null) {
@@ -373,6 +426,8 @@ export function antigravityRequestsFromSummary(summary: UsageSummary): Efficienc
         count: bucket.records,
         inputTokens: t.uncachedInputTokens + t.cachedInputTokens + t.cacheCreationTokens,
         outputTokens: t.outputTokens,
+        cachedInputTokens: t.cachedInputTokens,
+        cacheWriteTokens: t.cacheCreationTokens,
         costUsd: priced ? bucket.costUsd : null,
       },
     ];
@@ -441,6 +496,8 @@ export async function readLocalEfficiencyInputs(stateDir: string, nowMs: number,
 }
 
 export const efficiencySnapshots = new Map<string, CodexEfficiency>();
+/** Requests behind the snapshot with the same key; request outcomes take their cost from here. */
+export const efficiencyRequests = new Map<string, ReadonlyArray<EfficiencyRequest>>();
 export function efficiencyGrants(instances: Record<string, {driver: string; enabled?: boolean; usageAccess?: string}>) {
   return Object.values(instances).filter(v => v.enabled && v.usageAccess === "allowed").map(v => v.driver).sort();
 }

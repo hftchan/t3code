@@ -1,4 +1,4 @@
-import { efficiencySnapshots, efficiencyGrants, computeEfficiency, readLocalEfficiencyInputs, antigravityRequestsFromSummary } from "./usage/codexEfficiency.ts";
+import { efficiencyRequests, efficiencySnapshots, efficiencyGrants, computeEfficiency, readLocalEfficiencyInputs, antigravityRequestsFromSummary } from "./usage/codexEfficiency.ts";
 import { layerUsagePeerRoute } from "./usage/UsagePeers.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
@@ -801,20 +801,19 @@ const layerUsageLimitHistory = Layer.effectDiscard(
               const snapshot = yield* Effect.tryPromise({
                 try: async () => {
                   const local = await readLocalEfficiencyInputs(stateDir, nowMs, grants);
-                  return computeEfficiency({
-                    requests: [
-                      ...local.requests,
-                      ...(agy === null || !grants.includes("antigravity") ? [] : antigravityRequestsFromSummary(agy)),
-                    ],
-                    weekly: local.weekly,
-                    nowMs,
-                  });
+                  const requests = [
+                    ...local.requests,
+                    ...(agy === null || !grants.includes("antigravity") ? [] : antigravityRequestsFromSummary(agy)),
+                  ];
+                  return { requests, efficiency: computeEfficiency({ requests, weekly: local.weekly, nowMs }) };
                 },
 
                 catch: () => new Error("Usage metrics scan failed"),
               });
       efficiencySnapshots.clear();
-      efficiencySnapshots.set(key, snapshot);
+      efficiencySnapshots.set(key, snapshot.efficiency);
+      efficiencyRequests.clear();
+      efficiencyRequests.set(key, snapshot.requests);
     }).pipe(Effect.catch(() => Effect.logWarning("Usage metrics refresh failed")), Effect.andThen(Effect.sleep("5 minutes")), Effect.forever, Effect.forkScoped);
     yield* UsageLimitHistory.runLimitHistory({
       file: join(stateDir, "usage-limit-history.jsonl"),

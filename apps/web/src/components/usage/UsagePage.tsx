@@ -100,6 +100,7 @@ import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
 import { UsageQuotaEfficiencyChart } from "./UsageQuotaEfficiencyChart";
 import { CodexEfficiencyPanel } from "./CodexEfficiencyPanel";
+import { RequestOutcomesPanel } from "./RequestOutcomesPanel";
 import {
   aggregateEfficiency,
   groupsForModel,
@@ -1104,6 +1105,13 @@ function UsageOverview({
       {metric === "usage" && selectedEnvironments[0] !== undefined ? (
         <CodexEfficiencyPanel data={efficiency} />
       ) : null}
+      {selectedEnvironments.map((environment) => (
+        <RequestOutcomesPanel
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+          label={selectedEnvironments.length > 1 ? environment.label : null}
+        />
+      ))}
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-foreground">
@@ -1572,7 +1580,15 @@ function UsageCoverageNotice({
     const mismatch = mismatchByEnvironment.get(environment.environmentId);
     return mismatch === undefined ? [] : [{ environment, mismatch }];
   });
-  if (failed.length === 0 && incompatible.length === 0 && duplicateSources.length === 0) {
+  const missingPeers = [
+    ...new Set(environments.flatMap((environment) => environment.summary?.missingPeers ?? [])),
+  ];
+  if (
+    failed.length === 0 &&
+    incompatible.length === 0 &&
+    duplicateSources.length === 0 &&
+    missingPeers.length === 0
+  ) {
     return null;
   }
 
@@ -1583,6 +1599,11 @@ function UsageCoverageNotice({
           {gt`${{ environment: environment.label }}: ${{ error: environment.error }}`}
         </span>
       ))}
+      {missingPeers.length > 0 ? (
+        <span>
+          {gt`Not answering, so their usage is missing here: ${{ machines: missingPeers.join(", ") }}`}
+        </span>
+      ) : null}
       {incompatible.map(({ environment, mismatch }) => (
         <span key={environment.environmentId}>
           {formatUsageContractMismatch(environment.label, mismatch, m)}
